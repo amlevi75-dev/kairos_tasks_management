@@ -1009,3 +1009,15 @@ input.input[type="date"], input.input[type="datetime-local"], input.input[type="
 .dash-panel-actions { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; justify-content: flex-end; }
 .seg-count { padding: 0 var(--space-2xs); border-radius: var(--radius-pill); background: color-mix(in oklab, currentColor 14%, transparent); font-size: 11px; }
 .project-tile-meta { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+
+/* ── Columns menu (show / hide list columns) ── */
+.groups-tools { align-items: center; gap: var(--space-sm); margin-bottom: 0; }
+.col-menu { position: relative; }
+.col-menu .btn .chip { min-height: 18px; margin-inline-start: var(--space-2xs); }
+.col-menu-pop { inset-inline-start: auto; inset-inline-end: 0; width: 240px; display: flex; flex-direction: column; gap: var(--space-3xs); max-height: min(520px, 70vh); overflow-y: auto; }
+.col-menu-title { font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); padding: 0 var(--space-2xs) var(--space-2xs); }
+.col-menu-pop .check { padding: 0 var(--space-2xs); border-radius: 8px; min-height: 32px; }
+.col-menu-pop .check:hover { background: var(--color-paper-2); }
+.col-menu-pop .check.is-disabled { color: var(--text-muted); cursor: default; }
+.col-menu-pop .check.is-disabled:hover { background: transparent; }
+.col-menu-all { align-self: flex-start; margin-top: var(--space-2xs); }

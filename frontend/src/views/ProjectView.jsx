@@ -28,6 +28,14 @@ const STATUSES = [{
   label: "Done",
   color: SIG.green
 }];
+// List-type custom fields store plain option text, no colour. Each option takes
+// a signal colour from its position in the field's option list, so the same
+// option always draws the same chip.
+const OPTION_COLORS = [SIG.blue, SIG.green, SIG.amber, SIG.violet, SIG.red, SIG.slate];
+const optionColor = (opts, value) => {
+  const i = opts.indexOf(value);
+  return i < 0 ? SIG.slate : OPTION_COLORS[i % OPTION_COLORS.length];
+};
 const PRIO_LABELS = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#ec4899"];
 
@@ -977,10 +985,47 @@ function ListView({
       return [];
     }
   });
+  const hiddenKey = `kairos_cols_hidden_${projectId}`;
+  const [hidden, setHidden] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(hiddenKey));
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const saveHidden = keys => {
+    setHidden(keys);
+    try {
+      if (keys.length) localStorage.setItem(hiddenKey, JSON.stringify(keys));else localStorage.removeItem(hiddenKey);
+    } catch {}
+  };
+  const toggleColumn = key => saveHidden(hidden.includes(key) ? hidden.filter(k => k !== key) : [...hidden, key]);
+  const [colMenu, setColMenu] = useState(false);
+  const colMenuRef = useRef(null);
+  useEffect(() => {
+    if (!colMenu) return;
+    const onDown = e => {
+      if (colMenuRef.current && !colMenuRef.current.contains(e.target)) setColMenu(false);
+    };
+    const onKey = e => {
+      if (e.key === "Escape") setColMenu(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [colMenu]);
   const byKey = Object.fromEntries(allCols.map(c => [c.key, c]));
   const movable = allCols.filter(c => !c.fixed).map(c => c.key);
   const orderedKeys = [...order.filter(k => movable.includes(k)), ...movable.filter(k => !order.includes(k))];
-  const columns = [...allCols.filter(c => c.fixed), ...orderedKeys.map(k => byKey[k])];
+  // All movable columns in their order (the menu lists them all), then the
+  // ones actually drawn: hidden columns drop out, Task always stays.
+  const orderedCols = orderedKeys.map(k => byKey[k]);
+  const columns = [...allCols.filter(c => c.fixed), ...orderedCols.filter(c => !hidden.includes(c.key))];
+  const hiddenCount = orderedCols.filter(c => hidden.includes(c.key)).length;
   const gridCols = columns.map(c => c.width).join(" ");
   const saveOrder = keys => {
     setOrder(keys);
@@ -998,11 +1043,15 @@ function ListView({
     saveOrder(next);
   };
   const step = (key, delta) => {
-    const i = orderedKeys.indexOf(key);
-    const j = i + delta;
-    if (j < 0 || j >= orderedKeys.length) return;
+    // Swap with the next visible column, so hidden ones never trap a move.
+    const visible = orderedKeys.filter(k => !hidden.includes(k));
+    const i = visible.indexOf(key);
+    const neighbour = visible[i + delta];
+    if (!neighbour) return;
     const next = [...orderedKeys];
-    [next[i], next[j]] = [next[j], next[i]];
+    const a = next.indexOf(key),
+      b = next.indexOf(neighbour);
+    [next[a], next[b]] = [next[b], next[a]];
     saveOrder(next);
   };
   const [dragKey, setDragKey] = useState(null);
@@ -1040,9 +1089,27 @@ function ListView({
         </div>)}
     </div>;
   return <div className="groups">
-      {order.length > 0 && <div className="groups-tools">
-          <button type="button" className="link-btn" onClick={() => saveOrder([])}>{tr("Reset column order")}</button>
-        </div>}
+      <div className="groups-tools">
+        {order.length > 0 && <button type="button" className="link-btn" onClick={() => saveOrder([])}>{tr("Reset column order")}</button>}
+        <div className="col-menu" ref={colMenuRef}>
+          <button type="button" className="btn btn-ghost btn-sm" aria-expanded={colMenu} aria-haspopup="true" onClick={() => setColMenu(v => !v)}>
+            <Icon name="list" size={14} /> {tr("Columns")}
+            {hiddenCount > 0 && <span className="chip chip-quiet num">{tr("{n} hidden", {
+              n: hiddenCount
+            })}</span>}
+          </button>
+          {colMenu && <div className="popover col-menu-pop" role="group" aria-label={tr("Columns")}>
+              <p className="col-menu-title">{tr("Show columns")}</p>
+              <label className="check is-disabled">
+                <input type="checkbox" checked disabled /> {tr("Task")}
+              </label>
+              {orderedCols.map(c => <label key={c.key} className="check">
+                  <input type="checkbox" checked={!hidden.includes(c.key)} onChange={() => toggleColumn(c.key)} /> {c.label}
+                </label>)}
+              {hiddenCount > 0 && <button type="button" className="link-btn col-menu-all" onClick={() => saveHidden([])}>{tr("Show all")}</button>}
+            </div>}
+        </div>
+      </div>
       {groups.map(s => {
       const list = s.tasks;
       const isCollapsed = collapsed[s.key];
@@ -1188,7 +1255,9 @@ function ListRow({
     cells[`f:${fid}`] = <InlineEdit type={f.field_type === "list" ? "select" : f.field_type === "date" ? "date" : f.field_type === "number" ? "number" : "text"} value={vals[fid] ?? ""} readOnly={!canEdit} options={opts.map(o => ({
       value: o,
       label: o
-    }))} onSave={v => saveField(fid, v)} title={f.label} render={f.field_type === "date" ? v => v ? <span className="num">{fmtDate(v)}</span> : <span className="cell-quiet">–</span> : undefined} />;
+    }))} onSave={v => saveField(fid, v)} title={f.label} render={f.field_type === "date" ? v => v ? <span className="num">{fmtDate(v)}</span> : <span className="cell-quiet">–</span> : f.field_type === "list" ? v => v ? <span className="cell-chip cell-chip-line" style={{
+      "--c": optionColor(opts, v)
+    }}>{v}</span> : <span className="cell-quiet">–</span> : undefined} />;
   });
   return <div onClick={() => onEdit(t)}
   // The row holds inline editors, so it can't be a <button>; it's
