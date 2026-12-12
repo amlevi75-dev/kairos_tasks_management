@@ -956,6 +956,14 @@ function ListView({
     label: tr("Assignee"),
     width: "132px"
   }, {
+    key: "requester",
+    label: tr("Requester"),
+    width: "140px"
+  }, {
+    key: "start",
+    label: tr("Start Date"),
+    width: "124px"
+  }, {
     key: "due",
     label: tr("Due"),
     width: "136px"
@@ -1224,6 +1232,8 @@ function ListRow({
       value: String(m.id),
       label: m.display_name
     }))} onSave={v => saveTask("assignee_id", v ? Number(v) : null)} render={() => t.assignee_name || <span className="cell-quiet">{tr("Unassigned")}</span>} />,
+    requester: <InlineEdit value={t.request_text ?? ""} readOnly={!canEdit} onSave={v => saveTask("request_text", v)} title={tr("Requester")} render={v => v || t.requester_name ? <span dir="auto">{v || t.requester_name}</span> : <span className="cell-quiet">–</span>} />,
+    start: <InlineEdit type="date" value={t.start_date || ""} readOnly={!canEdit} onSave={v => saveTask("start_date", v)} render={v => v ? <span className="cell-date num">{fmtDate(v)}</span> : <span className="cell-quiet" aria-label={tr("No date")}>–</span>} />,
     due: <InlineEdit type="date" value={t.due_date || ""} readOnly={!canEdit} onSave={v => saveTask("due_date", v)} render={v => v ? <span className={`cell-date num${overdue ? " is-late" : ""}`}>
               {overdue && <Icon name="bell-ring" size={12} label={tr("Overdue")} />}{fmtDate(v)}
             </span> : <span className="cell-quiet" aria-label={tr("No date")}>–</span>} />,
