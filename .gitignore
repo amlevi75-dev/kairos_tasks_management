@@ -1,0 +1,12 @@
+# Dependencies and build caches
+node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+
+# Claude Code: the Hallmark design skill installed into this project and its lock file
+frontend/.claude/
+frontend/skills-lock.json
+
+# Hallmark run log, pre-flight cache and screenshots
+frontend/.hallmark/
