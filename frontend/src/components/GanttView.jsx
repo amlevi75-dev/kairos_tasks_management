@@ -108,7 +108,10 @@ export default function GanttView({
       toX: toGeom.x,
       // left edge of blocked bar
       toY: HDR_H + toIdx * ROW_H + ROW_H / 2,
-      done: fromRow.status === "done"
+      done: fromRow.status === "done",
+      // "Relates to" is informational: drawn without an arrowhead so it
+      // never reads as a blocker.
+      related: dep.dep_type === "relates_to"
     });
   });
 
@@ -190,10 +193,8 @@ export default function GanttView({
           alignItems: "center",
           padding: "0 14px",
           fontSize: 11,
-          fontWeight: 700,
+          fontWeight: 600,
           color: "var(--text-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px"
         }}>{tr("Task")}</div>
 
           {/* Row labels — scroll locked to chart */}
@@ -277,7 +278,7 @@ export default function GanttView({
               width: m.count * DAY_W,
               flexShrink: 0,
               fontSize: 11,
-              fontWeight: 700,
+              fontWeight: 600,
               color: "var(--text-secondary)",
               display: "flex",
               alignItems: "center",
@@ -334,17 +335,17 @@ export default function GanttView({
               left: "50%",
               transform: "translateX(-50%)",
               background: "var(--accent)",
-              color: "#fff",
+              color: "var(--color-on-accent)",
               fontSize: 10,
-              fontWeight: 700,
+              fontWeight: 600,
               padding: "1px 5px",
               borderRadius: 3,
               whiteSpace: "nowrap"
-            }}>{tr("TODAY")}</div>
+            }}>{tr("Today")}</div>
               </div>}
 
             {/* ── SVG dependency arrows overlay ── */}
-            {arrows.length > 0 && <svg style={{
+            {arrows.length > 0 && <svg aria-hidden="true" style={{
             position: "absolute",
             top: 0,
             insetInlineStart: 0,
@@ -356,15 +357,18 @@ export default function GanttView({
           }}>
                 <defs>
                   <marker id="arrow-blocked" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                    <path d="M0,0 L0,6 L8,3 z" fill="#ef4444" />
+                    <path d="M0,0 L0,6 L8,3 z" style={{ fill: "var(--sig-red)" }} />
                   </marker>
                   <marker id="arrow-done" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                    <path d="M0,0 L0,6 L8,3 z" fill="#10b981" />
+                    <path d="M0,0 L0,6 L8,3 z" style={{ fill: "var(--sig-green)" }} />
+                  </marker>
+                  <marker id="dot-related" markerWidth="6" markerHeight="6" refX="3" refY="3">
+                    <circle cx="3" cy="3" r="2.5" style={{ fill: "var(--sig-slate)" }} />
                   </marker>
                 </defs>
                 {arrows.map(a => {
-              const color = a.done ? SIG.green : SIG.red;
-              const marker = a.done ? "url(#arrow-done)" : "url(#arrow-blocked)";
+              const color = a.related ? SIG.slate : a.done ? SIG.green : SIG.red;
+              const marker = a.related ? "url(#dot-related)" : a.done ? "url(#arrow-done)" : "url(#arrow-blocked)";
 
               // Elbow path: right → down/up → right → arrowhead
               // Midpoint X between from and to
@@ -375,7 +379,7 @@ export default function GanttView({
                                  L ${a.toX - 4} ${a.toY}`;
               return <path key={a.key} d={path} fill="none" style={{
                 stroke: color
-              }} strokeWidth="1.5" strokeDasharray={a.done ? "none" : "5,3"} markerEnd={marker} opacity="0.75" />;
+              }} strokeWidth="1.5" strokeDasharray={a.related ? "1,4" : a.done ? "none" : "5,3"} strokeLinecap={a.related ? "round" : undefined} markerStart={a.related ? marker : undefined} markerEnd={marker} opacity="0.75" />;
             })}
               </svg>}
 
@@ -435,7 +439,7 @@ export default function GanttView({
                           theme, so the page background reads on both. */}
                       <span style={{
                   fontSize: 10,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   color: "var(--bg-base)",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -525,11 +529,11 @@ export default function GanttView({
         alignItems: "center",
         gap: 5
       }}>
-          <svg width="30" height="12" style={{
+          <svg aria-hidden="true" width="30" height="12" style={{
           overflow: "visible"
         }}>
-            <line x1="0" y1="6" x2="22" y2="6" stroke="#ef4444" strokeWidth="1.5" strokeDasharray="4,2" />
-            <polygon points="20,3 20,9 28,6" fill="#ef4444" />
+            <line x1="0" y1="6" x2="22" y2="6" style={{ stroke: "var(--sig-red)" }} strokeWidth="1.5" strokeDasharray="4,2" />
+            <polygon points="20,3 20,9 28,6" style={{ fill: "var(--sig-red)" }} />
           </svg>
           <span>{tr("Blocked by (open)")}</span>
         </div>
@@ -538,13 +542,27 @@ export default function GanttView({
         alignItems: "center",
         gap: 5
       }}>
-          <svg width="30" height="12" style={{
+          <svg aria-hidden="true" width="30" height="12" style={{
           overflow: "visible"
         }}>
-            <line x1="0" y1="6" x2="22" y2="6" stroke="#10b981" strokeWidth="1.5" />
-            <polygon points="20,3 20,9 28,6" fill="#10b981" />
+            <line x1="0" y1="6" x2="22" y2="6" style={{ stroke: "var(--sig-green)" }} strokeWidth="1.5" />
+            <polygon points="20,3 20,9 28,6" style={{ fill: "var(--sig-green)" }} />
           </svg>
           <span>{tr("Blocked by (resolved)")}</span>
+        </div>
+        <div style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 5
+      }}>
+          <svg aria-hidden="true" width="30" height="12" style={{
+          overflow: "visible"
+        }}>
+            <circle cx="3" cy="6" r="2.5" style={{ fill: "var(--sig-slate)" }} />
+            <line x1="3" y1="6" x2="25" y2="6" style={{ stroke: "var(--sig-slate)" }} strokeWidth="1.5" strokeDasharray="1,4" strokeLinecap="round" />
+            <circle cx="25" cy="6" r="2.5" style={{ fill: "var(--sig-slate)" }} />
+          </svg>
+          <span>{tr("Related")}</span>
         </div>
         <div style={{
         display: "flex",

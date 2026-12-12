@@ -53,8 +53,8 @@ export default function RichTextEditor({ value, onChange, placeholder, readOnly 
   const btnStyle = (active) => ({
     width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center",
     borderRadius: 5, cursor: "pointer", fontSize: 13, border: "1px solid var(--border-soft)",
-    background: active ? "var(--accent)" : "var(--bg-elevated)",
-    color: active ? "#fff" : "var(--text-secondary)",
+    background: active ? "var(--color-chosen)" : "var(--bg-elevated)",
+    color: active ? "var(--color-on-chosen)" : "var(--text-secondary)",
   });
 
   if (readOnly) {

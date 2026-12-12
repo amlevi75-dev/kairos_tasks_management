@@ -85,7 +85,7 @@ function FieldRow({
         background: "var(--accent-soft)",
         color: "var(--accent-text)",
         fontSize: 12,
-        fontWeight: 700,
+        fontWeight: 600,
         display: "flex",
         alignItems: "center",
         justifyContent: "center"

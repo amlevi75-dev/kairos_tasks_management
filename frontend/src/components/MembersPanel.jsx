@@ -78,11 +78,8 @@ export default function MembersPanel({
       maxWidth: 520
     }}>
         <div className="modal-header">
-          <span style={{
-          fontWeight: 600,
-          fontSize: 15
-        }}>{tr("Project Members \u2014")} {project.name}</span>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+              <h2 className="modal-title">{tr("Project Members \u2014")} {project.name}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
         </div>
         <div className="modal-body">
           {error && <div style={{
@@ -120,9 +117,9 @@ export default function MembersPanel({
                 borderRadius: "50%",
                 flexShrink: 0,
                 background: `hsl(${m.id * 67 % 360},50%,38%)`,
-                color: "#fff",
+                color: "var(--color-on-fill)",
                 fontSize: 13,
-                fontWeight: 700,
+                fontWeight: 600,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center"
@@ -154,7 +151,7 @@ export default function MembersPanel({
                       <option value="light_member">{tr("Light Member")}</option>
                     </select> : <span style={{
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
                 padding: "2px 8px",
                 borderRadius: 99,
                 background: tint(ROLE_COLORS[m.role], 13),

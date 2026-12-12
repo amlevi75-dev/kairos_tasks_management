@@ -245,7 +245,7 @@ export default function CommentPopover({
       const known = isAll || m;
       return <span key={i} style={{
         background: known ? "rgba(139,92,246,0.15)" : "var(--bg-surface)",
-        color: known ? "#a78bfa" : "var(--text-muted)",
+        color: known ? "var(--sig-violet)" : "var(--text-muted)",
         borderRadius: 4,
         padding: "0 4px",
         fontWeight: 600
@@ -304,7 +304,7 @@ export default function CommentPopover({
     }}>
         <span style={{
         fontSize: 12,
-        fontWeight: 700,
+        fontWeight: 600,
         color: "var(--text-primary)",
         overflow: "hidden",
         textOverflow: "ellipsis",
@@ -361,9 +361,9 @@ export default function CommentPopover({
             borderRadius: "50%",
             flexShrink: 0,
             background: `hsl(${c.user_id * 67 % 360},50%,38%)`,
-            color: "#fff",
+            color: "var(--color-on-fill)",
             fontSize: 10,
-            fontWeight: 700,
+            fontWeight: 600,
             display: "flex",
             alignItems: "center",
             justifyContent: "center"
@@ -424,10 +424,8 @@ export default function CommentPopover({
               <div style={{
           padding: "5px 10px",
           fontSize: 10,
-          fontWeight: 700,
+          fontWeight: 600,
           color: "var(--text-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px"
         }}>
                 {tr("Mention a member")}
               </div>
@@ -450,10 +448,10 @@ export default function CommentPopover({
             // "all" is a string id, not a number — hsl(NaN...) is
             // invalid CSS and silently renders with no background,
             // so it gets a fixed color instead of the per-user hash.
-            background: m.id === "all" ? "var(--accent)" : `hsl(${m.id * 67 % 360},50%,38%)`,
-            color: "#fff",
+            background: m.id === "all" ? "var(--color-chosen)" : `hsl(${m.id * 67 % 360},50%,38%)`,
+            color: m.id === "all" ? "var(--color-on-chosen)" : "var(--color-on-fill)",
             fontSize: m.id === "all" ? 11 : 9,
-            fontWeight: 700,
+            fontWeight: 600,
             display: "flex",
             alignItems: "center",
             justifyContent: "center"
@@ -490,7 +488,7 @@ export default function CommentPopover({
           borderRadius: 5,
           cursor: "pointer",
           fontSize: 12,
-          fontWeight: 700,
+          fontWeight: 600,
           border: "1px solid var(--border-soft)",
           background: "var(--bg-elevated)",
           color: "var(--text-secondary)"

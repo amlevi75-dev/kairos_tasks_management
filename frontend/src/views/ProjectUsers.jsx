@@ -138,7 +138,7 @@ export default function ProjectUsers({
         <div>
           <h1 style={{
           fontSize: 20,
-          fontWeight: 700
+          fontWeight: 600
         }}>{tr("Project Members")}</h1>
           <p style={{
           color: "var(--text-secondary)",
@@ -193,10 +193,8 @@ export default function ProjectUsers({
       }}>
           {["Member", "Email", "Role", ""].map(h => <div key={h} style={{
           fontSize: 11,
-          fontWeight: 700,
+          fontWeight: 600,
           color: "var(--text-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px"
         }}>{h}</div>)}
         </div>
 
@@ -218,9 +216,9 @@ export default function ProjectUsers({
             borderRadius: "50%",
             flexShrink: 0,
             background: `hsl(${m.id * 67 % 360},50%,38%)`,
-            color: "#fff",
+            color: "var(--color-on-fill)",
             fontSize: 13,
-            fontWeight: 700,
+            fontWeight: 600,
             display: "flex",
             alignItems: "center",
             justifyContent: "center"
@@ -233,7 +231,6 @@ export default function ProjectUsers({
                 <div style={{
               fontSize: 11,
               color: "var(--text-muted)",
-              fontFamily: "monospace"
             }}>@{m.username}</div>
               </div>
             </div>
@@ -252,7 +249,7 @@ export default function ProjectUsers({
                   <option value="light_member">{tr("Light Member")}</option>
                 </select> : <span style={{
             fontSize: 11,
-            fontWeight: 700,
+            fontWeight: 600,
             padding: "3px 10px",
             borderRadius: 99,
             background: tint(ROLE_COLORS[m.role], 13),

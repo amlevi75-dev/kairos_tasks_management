@@ -49,7 +49,7 @@ export default function AdminUsers() {
         <div>
           <h1 style={{
           fontSize: 20,
-          fontWeight: 700
+          fontWeight: 600
         }}>{tr("User Management")}</h1>
           <p style={{
           color: "var(--text-secondary)",
@@ -96,11 +96,9 @@ export default function AdminUsers() {
       }}>
             {["Name", "Email", "Source", "Role", "Status", ""].map(h => <div key={h} style={{
           fontSize: 11,
-          fontWeight: 700,
+          fontWeight: 600,
           color: "var(--text-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px"
-        }}>{h}</div>)}
+        }}>{h && tr(h)}</div>)}
           </div>
 
           {users.map(u => {
@@ -120,7 +118,6 @@ export default function AdminUsers() {
                   <div style={{
               fontSize: 11,
               color: "var(--text-muted)",
-              fontFamily: "monospace"
             }}>{u.username}</div>
                 </div>
                 <div style={{
@@ -133,12 +130,12 @@ export default function AdminUsers() {
                 <div>
                   <span style={{
               fontSize: 10,
-              fontWeight: 700,
+              fontWeight: 600,
               padding: "2px 7px",
               borderRadius: 99,
               background: src.bg,
               color: src.color
-            }}>{src.label}</span>
+            }}>{tr(src.label)}</span>
                 </div>
                 <div style={{
             fontSize: 12,
@@ -149,7 +146,7 @@ export default function AdminUsers() {
                 <div>
                   <span style={{
               fontSize: 10,
-              fontWeight: 700,
+              fontWeight: 600,
               padding: "2px 7px",
               borderRadius: 99,
               background: u.is_active ? tint(SIG.green, 13) : tint(SIG.red, 13),
@@ -191,41 +188,12 @@ function Toggle({
   checked,
   onChange
 }) {
-  return <label style={{
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    cursor: "pointer",
-    userSelect: "none"
-  }}>
+  return <label className="switch-row">
       {/* A real switch: Tab to it, Space/Enter toggles, screen readers hear its state. */}
-      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} style={{
-      width: 36,
-      height: 20,
-      borderRadius: 99,
-      cursor: "pointer",
-      transition: "background 0.2s",
-      border: "none",
-      padding: 0,
-      background: checked ? "var(--accent)" : "var(--border-soft)",
-      position: "relative",
-      flexShrink: 0
-    }}>
-        <span aria-hidden="true" style={{
-        position: "absolute",
-        top: 2,
-        insetInlineStart: checked ? 18 : 2,
-        width: 16,
-        height: 16,
-        borderRadius: "50%",
-        background: "#fff",
-        transition: "inset-inline-start 0.2s"
-      }} />
+      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="switch">
+        <span aria-hidden="true" className="switch-knob" />
       </button>
-      <span style={{
-      fontSize: 13,
-      color: "var(--text-secondary)"
-    }}>{label}</span>
+      <span>{label}</span>
     </label>;
 }
 function UserFormModal({
@@ -293,11 +261,8 @@ function UserFormModal({
       maxWidth: 440
     }}>
         <div className="modal-header">
-          <span style={{
-          fontWeight: 600,
-          fontSize: 15
-        }}>{isEdit ? `Edit — ${user.username}` : tr("New Local User")}</span>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+              <h2 className="modal-title">{isEdit ? `Edit — ${user.username}` : tr("New Local User")}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
         </div>
         <div className="modal-body">
           {!isEdit && <div className="form-group">

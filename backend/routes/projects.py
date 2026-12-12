@@ -39,6 +39,14 @@ def get_project_role(db, project_id, user_id):
     return row["role"] if row else None
 
 
+def ensure_not_archived(db, project_id):
+    """An archived project is read-only: refuse any change to it, its tasks,
+    members, categories or fields. Only unarchive and delete stay allowed."""
+    row = db.execute("SELECT archived FROM projects WHERE id=%s", (project_id,)).fetchone()
+    if row and row["archived"]:
+        raise HTTPException(status_code=403, detail="Project is archived. Unarchive it to make changes.")
+
+
 def check_project_access(db, project_id, user_id, min_role="viewer"):
     roles_order = ROLES_ORDER
     row = db.execute(
@@ -126,6 +134,7 @@ def get_project(project_id: int, user=Depends(get_current_user), db: DbConn = De
 @router.patch("/{project_id}")
 def update_project(project_id: int, body: ProjectUpdate, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     # exclude_unset (not the old dict()+filter-None) so a field explicitly
     # cleared to null actually clears — same class of bug fixed in tasks.py
     # and fields.py; body.dict() with "if v is not None" silently ignored it.
@@ -163,6 +172,7 @@ def unarchive_project(project_id: int, user=Depends(get_current_user), db: DbCon
 @router.post("/{project_id}/members")
 def add_member(project_id: int, body: MemberAdd, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     if body.role not in ("owner", "member", "viewer", "light_member"):
         raise HTTPException(status_code=400, detail="Invalid role")
     db.execute(
@@ -176,6 +186,7 @@ def add_member(project_id: int, body: MemberAdd, user=Depends(get_current_user),
 @router.delete("/{project_id}/members/{target_user_id}")
 def remove_member(project_id: int, target_user_id: int, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     db.execute("DELETE FROM project_members WHERE project_id=%s AND user_id=%s", (project_id, target_user_id))
     db.commit()
     return {"ok": True}

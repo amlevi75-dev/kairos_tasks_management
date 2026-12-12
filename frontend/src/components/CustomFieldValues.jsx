@@ -1,6 +1,7 @@
 import { tr, trVal } from "../i18n";
 import { useState, useEffect, useRef } from "react";
 import { apiFetch } from "../App";
+import DateInput from "./DateInput";
 import Icon from "./Icon";
 const TYPE_ICONS = {
   text: "T",
@@ -135,7 +136,7 @@ export default function CustomFieldValues({
                   {opts.map(o =>
             // Key scoped to field_id + option to prevent cross-field bleeding
             <option key={`${f.field_id}-${o}`} value={o}>{o}</option>)}
-                </select> : f.field_type === "date" ? <input type="date" className="input" value={f.value ?? ""} disabled={isViewer} onChange={e => onChange(f.field_id, e.target.value, true)} /> : f.field_type === "number" ? <input type="number" className="input" style={{
+                </select> : f.field_type === "date" ? <DateInput value={f.value ?? ""} disabled={isViewer} onChange={e => onChange(f.field_id, e.target.value, true)} /> : f.field_type === "number" ? <input type="number" className="input" style={{
             fontSize: 13
           }} placeholder="0" value={f.value ?? ""} disabled={isViewer} onChange={e => onChange(f.field_id, e.target.value)} /> : <input type="text" className="input" style={{
             fontSize: 13

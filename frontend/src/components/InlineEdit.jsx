@@ -1,3 +1,4 @@
+import DateInput from "./DateInput";
 import { useState, useRef, useEffect } from "react";
 
 /**
@@ -22,9 +23,10 @@ export default function InlineEdit({
   readOnly = false,
   placeholder = "—",
   render,                 // optional custom display renderer
-  align = "left",
+  align = "center",        // center (list cells) | start (the task title)
   title,
-  rtl = false,            // flips text direction for the input AND display
+  rtl,                    // true/false: the text's own direction (task title);
+                          // undefined: follow the page
 }) {
   const [editing, setEditing] = useState(false);
   const [draft,   setDraft]   = useState(value ?? "");
@@ -59,14 +61,13 @@ export default function InlineEdit({
   };
 
   const cancel = () => { setDraft(value ?? ""); setEditing(false); };
+  const textDir = rtl === undefined ? undefined : (rtl ? "rtl" : "ltr");
 
   // ── Read-only ──────────────────────────────────────────────────────────────
   if (readOnly) {
     return (
-      <div style={{ fontSize:12, color:"var(--text-secondary)", textAlign: rtl ? "right" : align,
-                    direction: rtl ? "rtl" : "ltr",
-                    overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-        {render ? render(value) : (value || placeholder)}
+      <div className={`ie is-readonly ie-${align}`} dir={textDir}>
+        {render ? render(value) : (value || <span className="ie-empty">{placeholder}</span>)}
       </div>
     );
   }
@@ -96,15 +97,13 @@ export default function InlineEdit({
 
     if (type === "date") {
       return (
-        <input
-          ref={ref}
-          type="date"
-          className="input"
+        <DateInput
+          autoFocus
+          className="input input-filter"
           value={draft ?? ""}
-          onClick={stop}
           onChange={e => commit(e.target.value)}
           onBlur={cancel}
-          style={{ fontSize:12, padding:"2px 6px", width:"100%" }}
+          style={{ width:"100%" }}
         />
       );
     }
@@ -134,28 +133,10 @@ export default function InlineEdit({
     <div
       onClick={e => { e.stopPropagation(); setEditing(true); }}
       title={error || title || "Click to edit"}
-      style={{
-        fontSize:12, textAlign:align, cursor:"text",
-        padding:"2px 4px", margin:"-2px -4px", borderRadius:4,
-        overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap",
-        color: error ? "var(--sig-red)" : "var(--text-secondary)",
-        background: error ? "rgba(239,68,68,0.12)" : "transparent",
-        opacity: busy ? 0.5 : 1,
-        transition: "background 0.12s",
-        border: "1px solid transparent",
-      }}
-      onMouseEnter={e => { if (!error) {
-        e.currentTarget.style.background = "var(--bg-elevated)";
-        e.currentTarget.style.borderColor = "var(--border-soft)";
-      }}}
-      onMouseLeave={e => { if (!error) {
-        e.currentTarget.style.background = "transparent";
-        e.currentTarget.style.borderColor = "transparent";
-      }}}
+      className={`ie ie-${align}${error ? " is-error" : ""}${busy ? " is-busy" : ""}`}
+      dir={textDir}
     >
-      <div style={{ direction: rtl ? "rtl" : "ltr", textAlign: rtl ? "right" : "inherit" }}>
-        {render ? render(value) : (value || <span style={{ color:"var(--text-muted)" }}>{placeholder}</span>)}
-      </div>
+      {render ? render(value) : (value || <span className="ie-empty">{placeholder}</span>)}
     </div>
   );
 }

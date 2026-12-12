@@ -9,6 +9,27 @@ import ProjectAnalytics from "./views/ProjectAnalytics";
 import Layout       from "./components/Layout";
 import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n";
 
+// ── Routing ──────────────────────────────────────────────────────────────────
+// The current screen lives in the URL hash (#/project/12, #/mytasks …) so a
+// refresh, a bookmark or a shared link opens the same screen, and the browser's
+// back/forward buttons move between screens. A hash needs no server routes.
+const PAGES = ["dashboard", "mytasks", "admin-users", "project", "project-users", "project-analytics"];
+const PROJECT_PAGES = ["project", "project-users", "project-analytics"];
+
+function pageFromHash() {
+  const m = /^#\/([a-z-]+)(?:\/(\d+))?\/?$/.exec(window.location.hash || "");
+  if (!m || !PAGES.includes(m[1])) return { name:"dashboard", params:{} };
+  if (PROJECT_PAGES.includes(m[1])) {
+    return m[2] ? { name:m[1], params:{ projectId:Number(m[2]) } } : { name:"dashboard", params:{} };
+  }
+  return { name:m[1], params:{} };
+}
+
+function hashFromPage(p) {
+  const id = p?.params?.projectId;
+  return PROJECT_PAGES.includes(p?.name) && id != null ? `#/${p.name}/${id}` : `#/${p?.name || "dashboard"}`;
+}
+
 export const AuthContext     = createContext(null);
 export const BrandingContext = createContext({ app_name:"Kairos", logo_letter:"K", primary_color:"#0F766E", logo_svg:"/kairos-icon.svg" });
 export const LangContext     = createContext({ lang:"en", changeLang:()=>{} });
@@ -119,6 +140,13 @@ export function fmtDateTime(iso) {
   return timePart ? `${datePart} ${timePart}` : datePart;
 }
 
+// Anything that creates, renames, archives or deletes a project calls this, so
+// the sidebar (which loads its project list once) refreshes itself.
+export const PROJECTS_CHANGED = "kairos:projects-changed";
+export function notifyProjectsChanged() {
+  window.dispatchEvent(new Event(PROJECTS_CHANGED));
+}
+
 export function apiFetch(path, options = {}) {
   return fetch(`${API}${path}`, {
     credentials: "include",
@@ -136,7 +164,20 @@ export function apiFetch(path, options = {}) {
 export default function App() {
   const [user, setUser]         = useState(undefined);
   const [branding, setBranding] = useState({ app_name:"TaskMaster", logo_letter:"T", primary_color:"#3b82f6" });
-  const [page, setPage]         = useState({ name:"dashboard", params:{} });
+  const [page, setPageState]    = useState(pageFromHash);
+
+  // Navigating writes the hash; the hashchange listener below turns any hash
+  // change (ours, back/forward, an edited URL) into the page state.
+  const setPage = (next) => {
+    const hash = hashFromPage(next);
+    if (window.location.hash !== hash) window.location.hash = hash;
+    else setPageState(next);
+  };
+  useEffect(() => {
+    const onHash = () => setPageState(pageFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [lang, setLangState]    = useState(getLang());
 
   // A locally-made explicit choice (the switcher) always wins; otherwise the
@@ -175,7 +216,7 @@ export default function App() {
   if (user === undefined) {
     return (
       <BrandingContext.Provider value={branding}>
-        <div style={{ display:"flex", height:"100vh", alignItems:"center", justifyContent:"center", background:"#0f172a" }}>
+        <div style={{ display:"flex", height:"100vh", alignItems:"center", justifyContent:"center", background:"var(--bg-base)" }}>
           <div style={{ color:"var(--text-muted)", fontSize:14 }}>{tr("Loading {app}…", { app: branding.app_name })}</div>
         </div>
       </BrandingContext.Provider>
@@ -188,7 +229,7 @@ export default function App() {
         <LangContext.Provider value={langCtx}>
           <AuthContext.Provider value={{ user, setUser }}>
             <Fragment key={lang}>
-              <LoginPage onLogin={(u) => { setUser(u); syncLang(u); setPage({ name:"dashboard", params:{} }); }} />
+              <LoginPage onLogin={(u) => { setUser(u); syncLang(u); setPageState(pageFromHash()); }} />
             </Fragment>
           </AuthContext.Provider>
         </LangContext.Provider>

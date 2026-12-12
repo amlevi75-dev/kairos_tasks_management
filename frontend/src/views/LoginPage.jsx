@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { apiFetch, useBranding, useLang } from "../App";
-import { SIG, tint } from "../signals";
 import Icon from "../components/Icon";
 import { tr } from "../i18n";
 // SSO is a full-page redirect, so it needs a plain URL, not apiFetch.
@@ -48,159 +47,58 @@ export default function LoginPage({
       setLoading(false);
     }
   };
-  return <div style={{
-    minHeight: "100vh",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    background: "var(--bg-base)",
-    backgroundImage: "radial-gradient(ellipse at 30% 20%, rgba(59,130,246,0.08) 0%, transparent 60%), radial-gradient(ellipse at 70% 80%, rgba(139,92,246,0.06) 0%, transparent 60%)",
-    position: "relative"
-  }}>
-      <button type="button" onClick={() => changeLang(lang === "he" ? "en" : "he")} className="btn btn-ghost btn-sm" style={{
-      position: "absolute",
-      top: 16,
-      insetInlineEnd: 16
-    }}>
+  return <div className="login">
+      <button type="button" onClick={() => changeLang(lang === "he" ? "en" : "he")} className="btn btn-ghost btn-sm login-lang">
         <Icon name="globe" size={14} /> {lang === "he" ? tr("English") : "עברית"}
       </button>
-      <div style={{
-      width: "100%",
-      maxWidth: 380,
-      padding: "0 20px"
-    }}>
-        {/* Logo */}
-        <div style={{
-        textAlign: "center",
-        marginBottom: 36
-      }}>
-          {branding.logo_svg ? <img src={branding.logo_svg} alt={branding.app_name} style={{
-          width: 72,
-          height: 72,
-          borderRadius: 16,
-          margin: "0 auto 16px",
-          display: "block",
-          boxShadow: `0 8px 32px ${branding.primary_color}55`
-        }} /> : <div style={{
-          width: 56,
-          height: 56,
-          borderRadius: 14,
-          margin: "0 auto 14px",
-          background: `linear-gradient(135deg, ${branding.primary_color}, #8b5cf6)`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: 26,
-          fontWeight: 800,
-          color: "#fff",
-          boxShadow: `0 8px 32px ${branding.primary_color}55`
+
+      <section className="login-field">
+        <div className="login-field-inner">
+          {branding.logo_svg ? <img className="login-logo" src={branding.logo_svg} alt="" /> : <div className="login-logo login-logo-letter" style={{
+          background: branding.primary_color
         }}>{branding.logo_letter}</div>}
-          <h1 style={{
-          fontSize: 26,
-          fontWeight: 800,
-          color: "var(--text-primary)",
-          letterSpacing: "0.08em",
-          textTransform: "uppercase"
-        }}>{branding.app_name}</h1>
-          <p style={{
-          fontSize: 11,
-          color: "var(--text-muted)",
-          marginTop: 3,
-          letterSpacing: "0.15em",
-          textTransform: "uppercase",
-          fontWeight: 500
-        }}>{tr("Task & Project Management")}</p>
-          <p style={{
-          fontSize: 13,
-          color: "var(--text-muted)",
-          marginTop: 10
-        }}>{tr("Sign in with your company account")}</p>
+          <h1 className="login-name">{branding.app_name}</h1>
+          <p className="login-tagline">{tr("Task & Project Management")}</p>
         </div>
+      </section>
 
-        {/* Card */}
-        <div style={{
-        background: "var(--bg-surface)",
-        border: "1px solid var(--border-soft)",
-        borderRadius: "var(--radius-lg)",
-        padding: 28,
-        boxShadow: "var(--shadow)"
+      <main className="login-side">
+        <form className="login-form" noValidate onSubmit={e => {
+        e.preventDefault();
+        submit();
       }}>
-          <div style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 14
-        }}>
-            <div className="form-group">
-              <label className="form-label">{tr("Username")}</label>
-              <input className="input" placeholder="john.doe" value={form.username} onChange={e => setForm(f => ({
-              ...f,
-              username: e.target.value
-            }))} onKeyDown={e => e.key === "Enter" && submit()} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">{tr("Password")}</label>
-              <input className="input" type="password" placeholder="••••••••" value={form.password} onChange={e => setForm(f => ({
-              ...f,
-              password: e.target.value
-            }))} onKeyDown={e => e.key === "Enter" && submit()} />
-            </div>
-            {error && <div style={{
-            background: "rgba(239,68,68,0.1)",
-            border: "1px solid rgba(239,68,68,0.3)",
-            borderRadius: 6,
-            padding: "8px 12px",
-            fontSize: 13,
-            color: SIG.red
-          }}>
-                {error}
-              </div>}
-            <button className="btn btn-primary" onClick={submit} disabled={loading} style={{
-            justifyContent: "center",
-            marginTop: 4
-          }}>
-              {loading ? tr("Signing in…") : tr("Sign In")}
-            </button>
+          <h2 className="login-title">{tr("Sign in with your company account")}</h2>
 
-            {sso.enabled && <>
-                <div style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              margin: "6px 0 2px"
-            }}>
-                  <div style={{
-                flex: 1,
-                height: 1,
-                background: "var(--border)"
-              }} />
-                  <span style={{
-                fontSize: 11,
-                color: "var(--text-muted)"
-              }}>{tr("or")}</span>
-                  <div style={{
-                flex: 1,
-                height: 1,
-                background: "var(--border)"
-              }} />
-                </div>
-                <a href={`${API_BASE}/auth/sso/login`} className="btn btn-ghost" style={{
-              justifyContent: "center",
-              textDecoration: "none"
-            }}>
-                  <Icon name="shield" size={15} /> {tr(sso.button_label) || tr("Sign in with company account")}
-                </a>
-              </>}
+          <div className="form-group">
+            <label className="form-label" htmlFor="login-username">{tr("Username")}</label>
+            <input id="login-username" className="input" autoComplete="username" placeholder="john.doe" value={form.username} aria-invalid={!!error && !form.username} onChange={e => setForm(f => ({
+            ...f,
+            username: e.target.value
+          }))} onKeyDown={e => e.key === "Enter" && (e.preventDefault(), submit())} />
           </div>
-        </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="login-password">{tr("Password")}</label>
+            <input id="login-password" className="input" type="password" autoComplete="current-password" placeholder="••••••••" value={form.password} aria-invalid={!!error && !form.password} onChange={e => setForm(f => ({
+            ...f,
+            password: e.target.value
+          }))} onKeyDown={e => e.key === "Enter" && (e.preventDefault(), submit())} />
+          </div>
 
-        <p style={{
-        textAlign: "center",
-        fontSize: 12,
-        color: "var(--text-muted)",
-        marginTop: 20
-      }}>
-          {tr("Authenticated via Active Directory")}
-        </p>
-      </div>
+          {error && <div className="login-error" role="alert">{error}</div>}
+
+          <button type="button" className="btn btn-primary login-submit" onClick={submit} disabled={loading} aria-busy={loading}>
+            {loading ? tr("Signing in…") : tr("Sign In")}
+          </button>
+
+          {sso.enabled && <>
+              <div className="login-or"><span>{tr("or")}</span></div>
+              <a href={`${API_BASE}/auth/sso/login`} className="btn btn-ghost login-sso">
+                <Icon name="shield" size={15} /> {tr(sso.button_label) || tr("Sign in with company account")}
+              </a>
+            </>}
+
+          <p className="login-foot">{tr("Authenticated via Active Directory")}</p>
+        </form>
+      </main>
     </div>;
 }

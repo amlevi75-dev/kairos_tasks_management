@@ -37,14 +37,8 @@ export default function TrashPanel({
       maxWidth: 600
     }}>
         <div className="modal-header">
-          <span style={{
-          fontWeight: 600,
-          fontSize: 15,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 8
-        }}><Icon name="trash" /> {tr("Trash")}</span>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+          <h2 className="modal-title modal-title-icon"><Icon name="trash" /> {tr("Trash")}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
         </div>
         <div style={{
         padding: "0 24px 24px"
@@ -97,12 +91,12 @@ export default function TrashPanel({
                 marginTop: 2
               }}>
                     {tr("Deleted")} {t.deleted_at?.slice(0, 16).replace("T", " ")}
-                    {t.reporter_name && tr(" · by {name}", { name: t.reporter_name })}
+                    {t.reporter_name && <>, {tr("by {name}", { name: t.reporter_name })}</>}
                   </div>
                 </div>
                 <span style={{
               fontSize: 10,
-              fontWeight: 700,
+              fontWeight: 600,
               padding: "2px 7px",
               borderRadius: 99,
               background: tint(PRIO_COLORS[t.priority], 13),

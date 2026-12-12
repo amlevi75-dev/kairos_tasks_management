@@ -7,7 +7,7 @@ from pathlib import Path
 from database import get_db
 from database import _ConnWrapper as DbConn
 from auth_helper import get_current_user, get_current_user_or_api_key
-from routes.projects import check_project_access, get_project_role
+from routes.projects import check_project_access, get_project_role, ensure_not_archived
 from notifier import notify_task_assigned, notify_task_updated, notify_mention, notify_collaborator_added, notify_nodered
 from config import settings
 
@@ -136,10 +136,14 @@ def require_task_access(db, task, user_id, write=False):
         if not (is_mine or is_collab):
             # 404 not 403 — a light member must not learn the task exists
             raise HTTPException(status_code=404, detail="Task not found")
+        if write:
+            ensure_not_archived(db, project_id)
         return role
 
     if write and role == "viewer":
         raise HTTPException(status_code=403, detail="Requires member role")
+    if write:
+        ensure_not_archived(db, project_id)
     return role
 
 
@@ -209,6 +213,7 @@ def permanent_delete(task_id: int, user=Depends(get_current_user), db: DbConn = 
     row = db.execute("SELECT * FROM tasks WHERE id=%s", (task_id,)).fetchone()
     if not row: raise HTTPException(status_code=404, detail="Task not found")
     check_project_access(db, row["project_id"], user["user_id"], min_role="owner")
+    ensure_not_archived(db, row["project_id"])
     db.execute("DELETE FROM tasks WHERE id=%s", (task_id,))
     db.commit()
     return {"ok": True}
@@ -311,6 +316,7 @@ def create_task(body: TaskCreate, user=Depends(get_current_user_or_api_key), db:
         raise HTTPException(status_code=403, detail="No access to project")
     if role == "viewer":
         raise HTTPException(status_code=403, detail="Requires member role")
+    ensure_not_archived(db, body.project_id)
     if role == "light_member" and body.assignee_id != user["user_id"]:
         raise HTTPException(status_code=403, detail="Light members may only create tasks assigned to themselves")
     if body.status not in VALID_STATUSES:
@@ -341,6 +347,28 @@ def create_task(body: TaskCreate, user=Depends(get_current_user_or_api_key), db:
     _notify_nodered_async(result, "task.created")
     return result
 
+def _check_can_close(db, task_id: int, row) -> None:
+    """Refuse to mark a task done while it has open subtasks, or while a task
+    it is blocked by (a finish_to_start dependency) is still open. A
+    "relates_to" link is informational and never blocks."""
+    if row["subtask_open"] > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot close task — {row['subtask_open']} subtask(s) still open"
+        )
+    blocking = db.execute("""
+        SELECT t.title FROM task_dependencies d
+        JOIN tasks t ON t.id = d.depends_on_id
+        WHERE d.task_id = %s AND d.dep_type = 'finish_to_start'
+          AND t.status != 'done' AND t.deleted_at IS NULL
+    """, (task_id,)).fetchall()
+    if blocking:
+        titles = ", ".join(f'"{r["title"]}"' for r in blocking[:3])
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot close task — blocked by: {titles}"
+        )
+
 @router.post("/{task_id}/move")
 def move_task(task_id: int, body: MoveTask, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     row = task_row(db, task_id)
@@ -348,6 +376,9 @@ def move_task(task_id: int, body: MoveTask, user=Depends(get_current_user), db: 
     require_task_access(db, row, user["user_id"], write=True)
     if body.status not in VALID_STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
+    # Dragging a card to Done is closing it: same rules as the edit form.
+    if body.status == "done" and row["status"] != "done":
+        _check_can_close(db, task_id, row)
     db.execute("UPDATE tasks SET status=%s, position=%s, updated_at=now() WHERE id=%s",
                (body.status, body.position, task_id))
     db.commit()
@@ -709,25 +740,8 @@ def update_task(task_id: int, body: TaskUpdate, user=Depends(get_current_user), 
     if "status" in updates:
         if updates["status"] not in VALID_STATUSES:
             raise HTTPException(status_code=400, detail="Invalid status")
-        # Block closing task if open subtasks exist
-        if updates["status"] == "done" and row["subtask_open"] > 0:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot close task — {row['subtask_open']} subtask(s) still open"
-            )
-        # Block closing task if blocking dependencies are not done
-        if updates["status"] == "done":
-            blocking = db.execute("""
-                SELECT t.title FROM task_dependencies d
-                JOIN tasks t ON t.id = d.depends_on_id
-                WHERE d.task_id = %s AND t.status != 'done' AND t.deleted_at IS NULL
-            """, (task_id,)).fetchall()
-            if blocking:
-                titles = ", ".join(f'"{r["title"]}"' for r in blocking[:3])
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Cannot close task — blocked by: {titles}"
-                )
+        if updates["status"] == "done" and row["status"] != "done":
+            _check_can_close(db, task_id, row)
 
     new_assignee  = updates.get("assignee_id")
     new_requester = updates.get("requester_id")

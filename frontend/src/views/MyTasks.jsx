@@ -28,7 +28,7 @@ export default function MyTasks({
     }}>
         <h1 style={{
         fontSize: 20,
-        fontWeight: 700
+        fontWeight: 600
       }}>{tr("My Tasks")}</h1>
         <p style={{
         color: "var(--text-secondary)",
@@ -44,10 +44,8 @@ export default function MyTasks({
     }}>
           <h2 style={{
         fontSize: 13,
-        fontWeight: 700,
+        fontWeight: 600,
         color: "var(--text-muted)",
-        textTransform: "uppercase",
-        letterSpacing: "0.5px",
         marginBottom: 10
       }}>{proj}</h2>
           <div style={{

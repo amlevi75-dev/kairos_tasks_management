@@ -2,6 +2,7 @@ import { tr, trVal } from "../i18n";
 import { useState, useEffect } from "react";
 import { apiFetch, fmtDate } from "../App";
 import { SIG, tint, STATUS_COLORS, PRIO_COLORS } from "../signals";
+import DateInput from "../components/DateInput";
 import Icon from "../components/Icon";
 // ── Colors ────────────────────────────────────────────────────────────────────
 const S_COLOR = STATUS_COLORS;
@@ -111,7 +112,7 @@ function BarChart({
           <div style={{
         width: 28,
         fontSize: 12,
-        fontWeight: 700,
+        fontWeight: 600,
         color: "var(--text-secondary)",
         flexShrink: 0,
         textAlign: "end"
@@ -202,10 +203,10 @@ function WeeklyChart({
     overflow: "visible"
   }}>
       {[0, 0.25, 0.5, 0.75, 1].map((f, i) => <line key={i} x1={pad} x2={W - pad} y1={H - pad - f * (H - pad * 2)} y2={H - pad - f * (H - pad * 2)} stroke="var(--border)" strokeWidth="1" />)}
-      <path d={path(cr)} fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinejoin="round" />
-      <path d={path(cp)} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinejoin="round" />
-      {cr.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="4" fill="#3b82f6" stroke="var(--bg-surface)" strokeWidth="2"><title>{tr("Created:")} {data[i].created}</title></circle>)}
-      {cp.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="4" fill="#10b981" stroke="var(--bg-surface)" strokeWidth="2"><title>{tr("Done:")} {data[i].completed}</title></circle>)}
+      <path d={path(cr)} fill="none" style={{ stroke: "var(--sig-blue)" }} strokeWidth="2.5" strokeLinejoin="round" />
+      <path d={path(cp)} fill="none" style={{ stroke: "var(--sig-green)" }} strokeWidth="2.5" strokeLinejoin="round" />
+      {cr.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="4" style={{ fill: "var(--sig-blue)" }} stroke="var(--bg-surface)" strokeWidth="2"><title>{tr("Created:")} {data[i].created}</title></circle>)}
+      {cp.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="4" style={{ fill: "var(--sig-green)" }} stroke="var(--bg-surface)" strokeWidth="2"><title>{tr("Done:")} {data[i].completed}</title></circle>)}
       {data.map((d, i) => <text key={i} x={pad + i * xStep} y={H - 4} textAnchor="middle" fontSize="9" fill="var(--text-muted)">{d.week?.includes("W") ? `W${d.week.split("W")[1]}` : d.week}</text>)}
     </svg>;
 }
@@ -246,27 +247,12 @@ function KPI({
   color,
   sub
 }) {
-  return <div className="card" style={{
-    textAlign: "center",
-    padding: "16px 12px"
+  return <div className="ledger-cell" style={{
+    "--c": color || "var(--sig-slate)"
   }}>
-      <div style={{
-      fontSize: 32,
-      fontWeight: 800,
-      color: color || "var(--text-primary)",
-      lineHeight: 1
-    }}>{value}</div>
-      <div style={{
-      fontSize: 12,
-      color: "var(--text-secondary)",
-      marginTop: 4,
-      fontWeight: 500
-    }}>{label}</div>
-      {sub && <div style={{
-      fontSize: 11,
-      color: "var(--text-muted)",
-      marginTop: 2
-    }}>{sub}</div>}
+      {sub && <span className="ledger-sub">{sub}</span>}
+      <dt>{tr(label)}</dt>
+      <dd className="num">{value}</dd>
     </div>;
 }
 
@@ -386,7 +372,7 @@ export default function ProjectAnalytics({
         <div>
           <h1 style={{
           fontSize: 20,
-          fontWeight: 700
+          fontWeight: 600
         }}>{tr("Project Analytics")}</h1>
           <p style={{
           color: "var(--text-secondary)",
@@ -428,30 +414,17 @@ export default function ProjectAnalytics({
           return f.field_type === "list" ? <select key={fid} className="select" value={val} onChange={e => set(e.target.value)}>
                 <option value="">{tr("All")} {f.label}</option>
                 {opts.map(o => <option key={o} value={o}>{o}</option>)}
-              </select> : <input key={fid} className="input" value={val} placeholder={f.label} onChange={e => set(e.target.value)} type={f.field_type === "date" ? "date" : f.field_type === "number" ? "number" : "text"} style={{
+              </select> : f.field_type === "date" ? <DateInput key={fid} value={val} aria-label={f.label} onChange={e => set(e.target.value)} style={{
+            width: 150
+          }} /> : <input key={fid} className="input" value={val} placeholder={f.label} onChange={e => set(e.target.value)} type={f.field_type === "number" ? "number" : "text"} style={{
             fontSize: 12,
             padding: "5px 8px",
             width: f.field_type === "date" ? 140 : 120
           }} />;
         })}
           {/* Date range presets */}
-          <div style={{
-          display: "flex",
-          gap: 0,
-          border: "1px solid var(--border)",
-          borderRadius: 6,
-          overflow: "hidden"
-        }}>
-            {[["30d", 30], ["90d", 90], ["1y", 365], ["All", null]].map(([lbl, d]) => <button key={lbl} onClick={() => applyPreset(d)} style={{
-            padding: "6px 11px",
-            fontSize: 12,
-            border: "none",
-            cursor: "pointer",
-            borderInlineEnd: "1px solid var(--border)",
-            background: activePreset(d) ? "var(--accent)" : "var(--bg-elevated)",
-            color: activePreset(d) ? "#fff" : "var(--text-secondary)",
-            fontWeight: activePreset(d) ? 600 : 400
-          }}>{lbl}</button>)}
+          <div className="seg">
+            {[["30d", 30], ["90d", 90], ["1y", 365], ["All", null]].map(([lbl, d]) => <button key={lbl} onClick={() => applyPreset(d)} aria-pressed={!!activePreset(d)}>{lbl}</button>)}
           </div>
 
           {/* Explicit from / to date pickers */}
@@ -460,19 +433,15 @@ export default function ProjectAnalytics({
           alignItems: "center",
           gap: 6
         }}>
-            <input type="date" className="input" value={dateFrom} max={dateTo || undefined} onChange={e => setDateFrom(e.target.value)} title={tr("From date")} style={{
-            fontSize: 12,
-            padding: "5px 8px",
-            width: 145
+            <DateInput value={dateFrom} max={dateTo || undefined} onChange={e => setDateFrom(e.target.value)} aria-label={tr("From date")} className="input input-filter" style={{
+            width: 150
           }} />
             <span style={{
             fontSize: 12,
             color: "var(--text-muted)"
           }}>→</span>
-            <input type="date" className="input" value={dateTo} min={dateFrom || undefined} onChange={e => setDateTo(e.target.value)} title={tr("To date")} style={{
-            fontSize: 12,
-            padding: "5px 8px",
-            width: 145
+            <DateInput value={dateTo} min={dateFrom || undefined} onChange={e => setDateTo(e.target.value)} aria-label={tr("To date")} className="input input-filter" style={{
+            width: 150
           }} />
           </div>
         </div>
@@ -509,7 +478,7 @@ export default function ProjectAnalytics({
         color: "var(--text-secondary)",
         border: "1px solid var(--border)"
       }}>
-              <Icon name="calendar" size={12} /> {dateFrom || "start"} – {dateTo || "today"}
+              <Icon name="calendar" size={12} /> {dateFrom || "start"} → {dateTo || "today"}
             </span>}
           {Object.entries(fieldFilters).map(([fid, v]) => {
         const f = fields.find(x => String(x.field_id ?? x.id) === fid);
@@ -580,12 +549,12 @@ function AnalyticsBody({
   } = data;
   const pct = totals.total > 0 ? Math.round(totals.done / totals.total * 100) : 0;
   const statusPie = by_status.map(r => ({
-    label: S_LABEL[r.status] || r.status,
+    label: trVal("status", r.status, S_LABEL[r.status] || r.status),
     value: r.count,
     color: S_COLOR[r.status] || SIG.slate
   }));
   const prioPie = by_priority.map(r => ({
-    label: P_LABEL[r.priority] || r.priority,
+    label: trVal("prio", r.priority, P_LABEL[r.priority] || r.priority),
     value: r.count,
     color: P_COLOR[r.priority] || SIG.slate
   }));
@@ -604,24 +573,19 @@ function AnalyticsBody({
   }));
   const PRIO_ORDER = ["critical", "high", "medium", "low"];
   const prioBar = PRIO_ORDER.map(p => ({
-    label: P_LABEL[p],
+    label: trVal("prio", p, P_LABEL[p]),
     value: by_priority.find(r => r.priority === p)?.count || 0,
     color: P_COLOR[p]
   })).filter(d => d.value > 0);
   return <>
       {/* KPI cards */}
-      <div style={{
-      display: "grid",
-      gridTemplateColumns: "repeat(5,1fr)",
-      gap: 12,
-      marginBottom: 28
-    }}>
-        <KPI label="Total" value={totals.total} color="var(--text-primary)" />
-        <KPI label="Done" value={totals.done} color={SIG.green} sub={`${pct}% complete`} />
+      <dl className="ledger ledger-analytics">
+        <KPI label="Total" value={totals.total} color="var(--sig-slate)" />
+        <KPI label="Done" value={totals.done} color={SIG.green} sub={tr("{p}% complete", { p: pct })} />
         <KPI label="In Progress" value={totals.in_progress} color={SIG.amber} />
         <KPI label="Backlog" value={totals.open} color={SIG.blue} />
-        <KPI label="Overdue" value={totals.overdue} color={SIG.red} sub="past due" />
-      </div>
+        <KPI label="Overdue" value={totals.overdue} color={SIG.red} sub={tr("past due")} />
+      </dl>
 
       {/* Progress bar */}
       <div className="card" style={{
@@ -638,7 +602,7 @@ function AnalyticsBody({
           fontWeight: 600
         }}>{tr("Overall Completion")}</span>
           <span style={{
-          fontWeight: 700,
+          fontWeight: 600,
           color: SIG.green
         }}>{pct}%</span>
         </div>
@@ -694,7 +658,7 @@ function AnalyticsBody({
         <div className="card">
           <h2 style={{
           fontSize: 14,
-          fontWeight: 700,
+          fontWeight: 600,
           marginBottom: 16
         }}>{tr("By Status")}</h2>
           <div style={{
@@ -711,7 +675,7 @@ function AnalyticsBody({
         <div className="card">
           <h2 style={{
           fontSize: 14,
-          fontWeight: 700,
+          fontWeight: 600,
           marginBottom: 16
         }}>{tr("By Priority")}</h2>
           <div style={{
@@ -733,7 +697,7 @@ function AnalyticsBody({
     }}>
           <h2 style={{
         fontSize: 14,
-        fontWeight: 700,
+        fontWeight: 600,
         marginBottom: 16
       }}>{tr("By Category")}</h2>
           <div style={{
@@ -754,7 +718,7 @@ function AnalyticsBody({
     }}>
           <h2 style={{
         fontSize: 14,
-        fontWeight: 700,
+        fontWeight: 600,
         marginBottom: 16
       }}>{tr("Workload by Assignee")}</h2>
           <div style={{
@@ -768,7 +732,6 @@ function AnalyticsBody({
             fontWeight: 600,
             color: "var(--text-muted)",
             marginBottom: 10,
-            textTransform: "uppercase"
           }}>{tr("Total Tasks")}</div>
               <BarChart data={assigneeBar} h={26} />
             </div>
@@ -778,7 +741,6 @@ function AnalyticsBody({
             fontWeight: 600,
             color: "var(--text-muted)",
             marginBottom: 10,
-            textTransform: "uppercase"
           }}>
                 {tr("Done")} <span style={{
               color: SIG.green
@@ -797,7 +759,7 @@ function AnalyticsBody({
     }}>
         <h2 style={{
         fontSize: 14,
-        fontWeight: 700,
+        fontWeight: 600,
         marginBottom: 4
       }}>{tr("Weekly Activity (last 8 weeks)")}</h2>
         <div style={{
@@ -807,14 +769,8 @@ function AnalyticsBody({
         color: "var(--text-muted)",
         marginBottom: 12
       }}>
-          <span><span style={{
-            color: SIG.blue,
-            fontWeight: 700
-          }}>—</span> {tr("Created")}</span>
-          <span><span style={{
-            color: SIG.green,
-            fontWeight: 700
-          }}>—</span> {tr("Completed")}</span>
+          <span><span aria-hidden="true" style={{ display: "inline-block", width: 14, height: 3, borderRadius: 2, background: SIG.blue, verticalAlign: "middle" }} /> {tr("Created")}</span>
+          <span><span aria-hidden="true" style={{ display: "inline-block", width: 14, height: 3, borderRadius: 2, background: SIG.green, verticalAlign: "middle" }} /> {tr("Completed")}</span>
         </div>
         <WeeklyChart data={weekly || []} />
       </div>
@@ -825,7 +781,7 @@ function AnalyticsBody({
     }}>
           <h2 style={{
         fontSize: 14,
-        fontWeight: 700,
+        fontWeight: 600,
         marginBottom: 16,
         color: SIG.red,
         display: "flex",
@@ -848,9 +804,8 @@ function AnalyticsBody({
                 textAlign: "start",
                 padding: "6px 10px",
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
                 color: "var(--text-muted)",
-                textTransform: "uppercase"
               }}>{h}</th>)}
                 </tr>
               </thead>
@@ -862,7 +817,6 @@ function AnalyticsBody({
                 padding: "8px 10px",
                 color: "var(--text-muted)",
                 fontSize: 11,
-                fontFamily: "monospace"
               }}>#{t.id}</td>
                     <td style={{
                 padding: "8px 10px",
@@ -876,7 +830,7 @@ function AnalyticsBody({
                 padding: "8px 10px"
               }}><span style={{
                   fontSize: 11,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   padding: "2px 7px",
                   borderRadius: 99,
                   background: tint(P_COLOR[t.priority], 13),
@@ -900,7 +854,7 @@ function AnalyticsBody({
                     <td style={{
                 padding: "8px 10px",
                 color: "var(--sig-red)",
-                fontWeight: 700
+                fontWeight: 600
               }}>{t.days_overdue}{tr("d")}</td>
                   </tr>)}
               </tbody>
@@ -912,7 +866,7 @@ function AnalyticsBody({
       {backlog?.length > 0 && <div className="card">
           <h2 style={{
         fontSize: 14,
-        fontWeight: 700,
+        fontWeight: 600,
         marginBottom: 16,
         display: "flex",
         alignItems: "center",
@@ -934,9 +888,8 @@ function AnalyticsBody({
                 textAlign: "start",
                 padding: "6px 10px",
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
                 color: "var(--text-muted)",
-                textTransform: "uppercase"
               }}>{h}</th>)}
                 </tr>
               </thead>
@@ -948,7 +901,6 @@ function AnalyticsBody({
                 padding: "8px 10px",
                 color: "var(--text-muted)",
                 fontSize: 11,
-                fontFamily: "monospace"
               }}>#{t.id}</td>
                     <td style={{
                 padding: "8px 10px",
@@ -962,7 +914,7 @@ function AnalyticsBody({
                 padding: "8px 10px"
               }}><span style={{
                   fontSize: 11,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   padding: "2px 7px",
                   borderRadius: 99,
                   background: tint(P_COLOR[t.priority], 13),

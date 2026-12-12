@@ -5,7 +5,7 @@ import json
 from database import get_db
 from database import _ConnWrapper as DbConn
 from auth_helper import get_current_user
-from routes.projects import check_project_access
+from routes.projects import check_project_access, ensure_not_archived
 
 router = APIRouter()
 
@@ -44,6 +44,7 @@ def list_fields(project_id: int, user=Depends(get_current_user), db: DbConn = De
 @router.post("/{project_id}/fields")
 def create_field(project_id: int, body: FieldCreate, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     if body.field_type not in VALID_TYPES:
         raise HTTPException(status_code=400, detail=f"Invalid field_type. Must be one of: {VALID_TYPES}")
     if body.field_type == "list" and body.options:
@@ -60,6 +61,7 @@ def create_field(project_id: int, body: FieldCreate, user=Depends(get_current_us
 @router.patch("/{project_id}/fields/{field_id}")
 def update_field(project_id: int, field_id: int, body: FieldUpdate, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     row = db.execute("SELECT * FROM project_field_definitions WHERE id=%s AND project_id=%s", (field_id, project_id)).fetchone()
     if not row: raise HTTPException(status_code=404, detail="Field not found")
     # exclude_unset (not "drop None") — a field explicitly set to null/0
@@ -78,6 +80,7 @@ def update_field(project_id: int, field_id: int, body: FieldUpdate, user=Depends
 @router.delete("/{project_id}/fields/{field_id}")
 def delete_field(project_id: int, field_id: int, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     db.execute("DELETE FROM project_field_definitions WHERE id=%s AND project_id=%s", (field_id, project_id))
     db.commit()
     return {"ok": True}
@@ -85,6 +88,7 @@ def delete_field(project_id: int, field_id: int, user=Depends(get_current_user),
 @router.post("/{project_id}/fields/reorder")
 def reorder_fields(project_id: int, order: list[int], user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     for pos, field_id in enumerate(order):
         db.execute("UPDATE project_field_definitions SET position=%s WHERE id=%s AND project_id=%s", (pos, field_id, project_id))
     db.commit()

@@ -1,10 +1,13 @@
 import { tr, trVal } from "../i18n";
 import { useState, useEffect } from "react";
-import { apiFetch, useAuth } from "../App";
+import { apiFetch, useAuth, notifyProjectsChanged } from "../App";
 import TaskModal from "../components/TaskModal";
 import FieldBuilder from "../components/FieldBuilder";
 import { SIG, tint, STATUS_COLORS, PRIO_COLORS } from "../signals";
 import Icon from "../components/Icon";
+const STATUS_LABEL = { new: "New", open: "Open", in_progress: "In Progress", done: "Done" };
+const PRIO_LABEL = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
+const ROLE_LABEL = { owner: "Owner", member: "Member", viewer: "Viewer", light_member: "Light member" };
 export default function Dashboard({
   navigate
 }) {
@@ -45,6 +48,7 @@ export default function Dashboard({
       }).catch(() => {});
     }
     setProjects(ps => [p, ...ps]);
+    notifyProjectsChanged();
     setShowNewProject(false);
     setNewProj({
       name: "",
@@ -57,280 +61,140 @@ export default function Dashboard({
     acc[t.status] = (acc[t.status] || 0) + 1;
     return acc;
   }, {});
-  return <div style={{
-    padding: 28,
-    maxWidth: 1100,
-    margin: "0 auto"
-  }}>
+  const firstName = user?.display_name?.split(" ")[0];
+  const stats = [{
+    label: "My Open Tasks",
+    value: (statCounts.open || 0) + (statCounts.new || 0),
+    color: SIG.blue
+  }, {
+    label: "In Progress",
+    value: statCounts.in_progress || 0,
+    color: SIG.amber
+  }, {
+    label: "Completed",
+    value: statCounts.done || 0,
+    color: SIG.green
+  }, {
+    label: "Projects",
+    value: projects.length,
+    color: SIG.violet
+  }];
+  return <div className="dash">
       {/* Welcome */}
-      <div style={{
-      marginBottom: 28
-    }}>
-        <h1 style={{
-        fontSize: 22,
-        fontWeight: 700
-      }}>{tr("Good day,")} {user?.display_name?.split(" ")[0]}</h1>
-        <p style={{
-        color: "var(--text-secondary)",
-        fontSize: 14,
-        marginTop: 4
-      }}>{tr("Here's what's on your plate")}</p>
-      </div>
+      <header className="dash-head">
+        <h1 className="dash-title">{tr("Good day,")} {firstName}</h1>
+        <p className="dash-sub">{tr("Here's what's on your plate")}</p>
+      </header>
 
-      {/* Stats row */}
-      <div style={{
-      display: "grid",
-      gridTemplateColumns: "repeat(4,1fr)",
-      gap: 14,
-      marginBottom: 28
-    }}>
-        {[{
-        label: "My Open Tasks",
-        value: (statCounts.open || 0) + (statCounts.new || 0),
-        color: SIG.blue
-      }, {
-        label: "In Progress",
-        value: statCounts.in_progress || 0,
-        color: SIG.amber
-      }, {
-        label: "Completed",
-        value: statCounts.done || 0,
-        color: SIG.green
-      }, {
-        label: "Projects",
-        value: projects.length,
-        color: SIG.violet
-      }].map(s => <div key={s.label} className="card" style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 6
+      {/* Stats: one strip of figures, not four cards */}
+      <dl className="ledger">
+        {stats.map(s => <div key={s.label} className="ledger-cell" style={{
+        "--c": s.color
       }}>
-            <div style={{
-          fontSize: 28,
-          fontWeight: 700,
-          color: s.color
-        }}>{s.value}</div>
-            <div style={{
-          fontSize: 12,
-          color: "var(--text-secondary)"
-        }}>{s.label}</div>
+            <dt>{tr(s.label)}</dt>
+            <dd className="num">{s.value}</dd>
           </div>)}
-      </div>
+      </dl>
 
-      <div style={{
-      display: "grid",
-      gridTemplateColumns: "1fr 1fr",
-      gap: 20
-    }}>
+      <div className="dash-grid">
         {/* My Tasks */}
-        <section>
-          <div style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12
-        }}>
-            <h2 style={{
-            fontSize: 15,
-            fontWeight: 600
-          }}>{tr("My Assigned Tasks")}</h2>
+        <section className="dash-panel" aria-labelledby="dash-mine">
+          <div className="dash-panel-head">
+            <h2 id="dash-mine">{tr("My Assigned Tasks")}</h2>
             <button className="btn btn-ghost btn-sm" onClick={() => navigate({
             name: "mytasks",
             params: {}
           })}>{tr("View all")}</button>
           </div>
-          <div style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 8
-        }}>
-            {myTasks.slice(0, 6).map(t => <div key={t.id} className="card" style={{
-            padding: "10px 14px",
-            display: "flex",
-            alignItems: "center",
-            gap: 10
-          }}>
-                <span style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: STATUS_COLORS[t.status],
-              flexShrink: 0
-            }} />
-                <div style={{
-              flex: 1,
-              overflow: "hidden"
-            }}>
-                  <div style={{
-                fontSize: 13,
-                fontWeight: 500,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap"
-              }}>{t.title}</div>
-                  <div style={{
-                fontSize: 11,
-                color: "var(--text-muted)"
-              }}>{t.project_name}</div>
+          <ul className="dash-list">
+            {myTasks.slice(0, 6).map(t => <li key={t.id} className="dash-task">
+                <span className="chip" style={{
+              "--c": STATUS_COLORS[t.status]
+            }}>{trVal("status", t.status, STATUS_LABEL[t.status] || t.status)}</span>
+                <div className="dash-task-text">
+                  <div className="dash-task-title" dir="auto">{t.title}</div>
+                  <div className="dash-task-project">{t.project_name}</div>
                 </div>
-                <span style={{
-              fontSize: 10,
-              fontWeight: 700,
-              padding: "2px 6px",
-              borderRadius: 4,
-              background: tint(PRIO_COLORS[t.priority], 13),
-              color: PRIO_COLORS[t.priority]
+                <span className="chip chip-line" style={{
+              "--c": PRIO_COLORS[t.priority]
             }}>
-                  {trVal("prio", t.priority, t.priority)}
+                  {trVal("prio", t.priority, PRIO_LABEL[t.priority] || t.priority)}
                 </span>
-              </div>)}
-            {myTasks.length === 0 && <div style={{
-            color: "var(--text-muted)",
-            fontSize: 13,
-            padding: "20px 0",
-            textAlign: "center"
-          }}>{tr("No tasks assigned to you")}</div>}
-          </div>
+              </li>)}
+          </ul>
+          {myTasks.length === 0 && <div className="empty">
+              <Icon name="check-circle" size={22} />
+              <p>{tr("No tasks assigned to you")}</p>
+            </div>}
         </section>
 
-        {/* Projects */}
-        <section>
-          <div style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12
-        }}>
-            <h2 style={{
-            fontSize: 15,
-            fontWeight: 600
-          }}>{tr("Projects")}</h2>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowNewProject(true)}>{tr("+ New")}</button>
-          </div>
-          <div style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 8
-        }}>
-            {projects.map(p => <button key={p.id} onClick={() => navigate({
-            name: "project",
-            params: {
-              projectId: p.id
-            }
-          })} style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            padding: "12px 14px",
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-lg)",
-            cursor: "pointer",
-            textAlign: "start",
-            width: "100%",
-            transition: "border-color 0.15s"
-          }} className="project-tile">
-                <div style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              background: p.color,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 700,
-              color: "#fff",
-              fontSize: 14
-            }}>
-                  {p.name[0].toUpperCase()}
-                </div>
-                <div>
-                  <div style={{
-                fontWeight: 600,
-                fontSize: 13,
-                color: "var(--text-primary)"
-              }}>{p.name}</div>
-                  <div style={{
-                fontSize: 11,
-                color: "var(--text-muted)"
-              }}>{trVal("role", p.role, p.role)} · {p.owner_name}</div>
-                </div>
-              </button>)}
-            {projects.length === 0 && <div style={{
-            color: "var(--text-muted)",
-            fontSize: 13,
-            padding: "20px 0",
-            textAlign: "center"
-          }}>{tr("No projects yet")}</div>}
-            {archived.length > 0 && <div style={{
-            marginTop: 10,
-            borderTop: "1px solid var(--border)",
-            paddingTop: 10
-          }}>
-                <button onClick={() => setShowArchived(v => !v)} style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: "none",
-              border: "none",
-              color: "var(--text-muted)",
-              cursor: "pointer",
-              fontSize: 12,
-              fontWeight: 600,
-              padding: "4px 0",
-              marginBottom: 6
-            }}>
-                  <Icon name={showArchived ? "chevron-down" : "chevron-right"} size={13} /> <Icon name="archive" size={13} /> {tr("Archived (")}{archived.length})
+        {/* Projects: active or archived, one switch */}
+        <section className="dash-panel" aria-labelledby="dash-projects">
+          <div className="dash-panel-head">
+            <h2 id="dash-projects">{tr("Projects")}</h2>
+            <div className="dash-panel-actions">
+              <div className="seg" role="group" aria-label={tr("Projects")}>
+                <button type="button" aria-pressed={!showArchived} onClick={() => setShowArchived(false)}>
+                  {tr("Active")} <span className="num seg-count">{projects.length}</span>
                 </button>
-                {showArchived && archived.map(p => <button key={p.id} onClick={() => navigate({
+                <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(true)}>
+                  <Icon name="archive" size={13} /> {tr("Archived")} <span className="num seg-count">{archived.length}</span>
+                </button>
+              </div>
+              {!showArchived && <button className="btn btn-primary btn-sm" onClick={() => setShowNewProject(true)}>{tr("+ New")}</button>}
+            </div>
+          </div>
+
+          {!showArchived && <>
+              <div className="tiles">
+                {projects.map(p => <button key={p.id} onClick={() => navigate({
               name: "project",
               params: {
                 projectId: p.id
               }
-            })} style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              padding: "9px 12px",
-              background: "var(--bg-elevated)",
-              border: "1px solid var(--border)",
-              borderRadius: 8,
-              cursor: "pointer",
-              textAlign: "start",
-              width: "100%",
-              marginBottom: 5,
-              opacity: 0.65
+            })} className="project-tile" style={{
+              "--c": p.color
             }}>
-                    <div style={{
-                width: 28,
-                height: 28,
-                borderRadius: 6,
-                background: p.color,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                color: "#fff",
-                fontSize: 12
-              }}>{p.name[0].toUpperCase()}</div>
-                    <div style={{
-                flex: 1
-              }}><div style={{
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: "var(--text-secondary)"
-                }}>{p.name}</div></div>
-                    <span style={{
-                fontSize: 10,
-                background: "rgba(100,116,139,0.2)",
-                color: "var(--text-muted)",
-                padding: "2px 7px",
-                borderRadius: 99,
-                fontWeight: 600
-              }}>{tr("ARCHIVED")}</span>
+                    <span className="project-mark" aria-hidden="true" style={{
+                "--c": p.color
+              }}>
+                      {p.name[0].toUpperCase()}
+                    </span>
+                    <span className="project-tile-text">
+                      <span className="project-tile-name" dir="auto">{p.name}</span>
+                      <span className="project-tile-meta">{trVal("role", p.role, ROLE_LABEL[p.role] || p.role)}, {p.owner_name}</span>
+                    </span>
                   </button>)}
-              </div>}
-          </div>
+              </div>
+              {projects.length === 0 && <div className="empty">
+                  <Icon name="board" size={22} />
+                  <p>{tr("No projects yet")}</p>
+                  <button className="btn btn-primary btn-sm" onClick={() => setShowNewProject(true)}>{tr("+ New")}</button>
+                </div>}
+            </>}
+
+          {showArchived && <>
+              <div className="tiles">
+                {archived.map(p => <button key={p.id} onClick={() => navigate({
+              name: "project",
+              params: {
+                projectId: p.id
+              }
+            })} className="project-tile is-archived">
+                    <span className="project-mark" aria-hidden="true" style={{
+                "--c": p.color
+              }}>{p.name[0].toUpperCase()}</span>
+                    <span className="project-tile-text">
+                      <span className="project-tile-name" dir="auto">{p.name}</span>
+                      <span className="project-tile-meta"><Icon name="lock" size={11} /> {tr("Read only")}</span>
+                    </span>
+                  </button>)}
+              </div>
+              {archived.length === 0 && <div className="empty">
+                  <Icon name="archive" size={22} />
+                  <p>{tr("No archived projects")}</p>
+                </div>}
+            </>}
         </section>
       </div>
 
@@ -340,11 +204,8 @@ export default function Dashboard({
         maxWidth: 600
       }}>
             <div className="modal-header">
-              <span style={{
-            fontWeight: 600,
-            fontSize: 15
-          }}>{tr("New Project")}</span>
-              <button className="btn btn-ghost btn-sm" onClick={() => setShowNewProject(false)} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+              <h2 className="modal-title">{tr("New Project")}</h2>
+              <button className="icon-btn" onClick={() => setShowNewProject(false)} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
             </div>
             <div className="modal-body">
               <div className="form-group">
@@ -375,7 +236,7 @@ export default function Dashboard({
                 height: 28,
                 borderRadius: "50%",
                 background: c,
-                border: newProj.color === c ? "3px solid #fff" : "2px solid transparent",
+                border: newProj.color === c ? "3px solid var(--color-ink)" : "2px solid transparent",
                 cursor: "pointer"
               }} />)}
                 </div>

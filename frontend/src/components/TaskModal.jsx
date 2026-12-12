@@ -4,6 +4,7 @@ import { apiFetch, fmtDate, fmtDateTime, isRTL } from "../App";
 import CustomFieldValues from "./CustomFieldValues";
 import RichTextEditor from "./RichTextEditor";
 import { SIG, tint, STATUS_COLORS, PRIO_COLORS } from "../signals";
+import DateInput from "./DateInput";
 import Icon from "./Icon";
 const STATUSES = ["new", "open", "in_progress", "done"];
 const PRIORITIES = ["low", "medium", "high", "critical"];
@@ -67,14 +68,7 @@ function MentionTextarea({
       maxHeight: 200,
       overflowY: "auto"
     }}>
-          <div style={{
-        padding: "6px 10px",
-        fontSize: 10,
-        fontWeight: 700,
-        color: "var(--text-muted)",
-        textTransform: "uppercase",
-        letterSpacing: "0.5px"
-      }}>
+          <div className="menu-label">
             {tr("Mention a member")}
           </div>
           {filtered.map(m => <button type="button" key={m.id} onClick={() => insertMention(m.username)} className="pick-row" style={{
@@ -96,9 +90,9 @@ function MentionTextarea({
           borderRadius: "50%",
           flexShrink: 0,
           background: `hsl(${m.id * 67 % 360},50%,38%)`,
-          color: "#fff",
+          color: "var(--color-on-fill)",
           fontSize: 10,
-          fontWeight: 700,
+          fontWeight: 600,
           display: "flex",
           alignItems: "center",
           justifyContent: "center"
@@ -149,7 +143,7 @@ function CommentBody({
             alignItems: "center",
             gap: 3,
             background: m ? "rgba(139,92,246,0.15)" : "var(--bg-elevated)",
-            color: m ? "#a78bfa" : "var(--text-muted)",
+            color: m ? "var(--sig-violet)" : "var(--text-muted)",
             borderRadius: 4,
             padding: "0 5px",
             fontSize: 12,
@@ -176,7 +170,9 @@ export default function TaskModal({
   projectMembers = [],
   projectCategories = [],
   onSave,
-  onClose
+  onClose,
+  // Viewers and archived projects: everything can be read, nothing changed.
+  readOnly = false
 }) {
   const isEdit = !!task;
   const isSubtask = !!task?.parent_task_id;
@@ -203,6 +199,8 @@ export default function TaskModal({
     blockers: [],
     blocking: []
   });
+  // Open "blocked by" tasks. Related links never block closing.
+  const openBlockers = deps.blockers.filter(b => (b.dep_type || "finish_to_start") === "finish_to_start" && b.status !== "done");
   const [collaborators, setCollaborators] = useState([]);
   const [showSubForm, setShowSubForm] = useState(false);
   const [subForm, setSubForm] = useState({
@@ -412,72 +410,31 @@ export default function TaskModal({
   const doneCount = subtasks.filter(s => s.status === "done").length;
   const tabs = [["details", tr("Details")], ["subtasks", `${tr("Subtasks")}${subtasks.length > 0 ? ` (${doneCount}/${subtasks.length})` : ""}`], ["comments", `${tr("Comments")}${comments.length > 0 ? ` (${comments.length})` : ""}`], ["attachments", `${tr("Files")}${attachments.length > 0 ? ` (${attachments.length})` : ""}`], ["dependencies", `${tr("Dependencies")}${deps.blockers.length + deps.blocking.length > 0 ? ` (${deps.blockers.length + deps.blocking.length})` : ""}`], ["collaborators", `${tr("Collaborators")}${collaborators.length > 0 ? ` (${collaborators.length})` : ""}`]];
   return <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{
-      maxWidth: 740
-    }}>
+      <div className="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
 
         {/* Header */}
         <div className="modal-header">
-          <div style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10
-        }}>
-            {isEdit && <span style={{
-            fontSize: 11,
-            fontWeight: 700,
-            color: "var(--text-muted)",
-            fontFamily: "monospace"
-          }}>#{task.id}</span>}
-            <span style={{
-            fontWeight: 600,
-            fontSize: 15
-          }}>{isEdit ? tr("Edit Task") : tr("New Task")}</span>
+          <div className="modal-title-row">
+            <h2 id="task-modal-title" className="modal-title">{isEdit ? tr("Edit Task") : tr("New Task")}</h2>
+            {isEdit && <span className="chip chip-quiet num">#{task.id}</span>}
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
         </div>
 
         {/* Tabs — edit only */}
-        {isEdit && <div role="tablist" style={{
-        display: "flex",
-        borderBottom: "1px solid var(--border)",
-        padding: "0 24px",
-        overflowX: "auto"
-      }}>
-            {tabs.map(([t, label]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} style={{
-          padding: "10px 14px",
-          border: "none",
-          background: "transparent",
-          whiteSpace: "nowrap",
-          color: tab === t ? "var(--accent-text)" : "var(--text-muted)",
-          borderBottom: tab === t ? "2px solid var(--accent-text)" : "2px solid transparent",
-          fontSize: 13,
-          fontWeight: 500,
-          cursor: "pointer"
-        }}>{label}</button>)}
+        {isEdit && <div role="tablist" className="tabs">
+            {tabs.map(([t, label]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className="tab">{label}</button>)}
           </div>}
 
         {/* ── Details ── */}
+        {readOnly && <p className="modal-readonly"><Icon name="lock" size={13} /> {tr("Read only")}</p>}
+
+        <fieldset className="modal-fieldset" disabled={readOnly}>
         {tab === "details" && <div className="modal-body">
-            {isEdit && fullTask?.reporter_name && <div style={{
-          display: "flex",
-          gap: 16,
-          flexWrap: "wrap",
-          fontSize: 12,
-          color: "var(--text-muted)",
-          background: "var(--bg-elevated)",
-          padding: "8px 12px",
-          borderRadius: 6
-        }}>
-                <span>{tr("Created by")} <b style={{
-              color: "var(--text-secondary)"
-            }}>{fullTask.reporter_name}</b></span>
-                <span>{tr("on")} <b style={{
-              color: "var(--text-secondary)"
-            }}>{fmtDateTime(fullTask.created_at)}</b></span>
-                {fullTask.updated_at && fullTask.updated_at !== fullTask.created_at && <span>{tr("\xB7 Updated")} <b style={{
-              color: "var(--text-secondary)"
-            }}>{fmtDate(fullTask.updated_at)}</b></span>}
+            {isEdit && fullTask?.reporter_name && <div className="modal-meta">
+                <span>{tr("Created by")} <b>{fullTask.reporter_name}</b></span>
+                <span>{tr("on")} <b>{fmtDateTime(fullTask.created_at)}</b></span>
+                {fullTask.updated_at && fullTask.updated_at !== fullTask.created_at && <span>{tr("Updated")} <b>{fmtDate(fullTask.updated_at)}</b></span>}
               </div>}
 
             <div className="form-group">
@@ -486,7 +443,7 @@ export default function TaskModal({
             </div>
             <div className="form-group">
               <label className="form-label">{tr("Description")}</label>
-              <RichTextEditor value={form.description} onChange={v => set("description", v)} placeholder={tr("Add more details\u2026")} />
+              <RichTextEditor value={form.description} onChange={v => set("description", v)} placeholder={tr("Add more details\u2026")} readOnly={readOnly} />
             </div>
 
             {/* Row 1: Status, Priority */}
@@ -499,9 +456,14 @@ export default function TaskModal({
                 <label className="form-label">{tr("Status")}</label>
                 <select className="select" style={{
               width: "100%"
-            }} value={form.status} onChange={e => set("status", e.target.value)}>
-                  {STATUSES.map(s => <option key={s} value={s}>{trVal("status", s, s.replace("_", " ").replace(/\b\w/g, c => c.toUpperCase()))}</option>)}
+            }} value={form.status} onChange={e => set("status", e.target.value)} aria-describedby={openBlockers.length && form.status !== "done" ? "status-blocked" : undefined}>
+                  {STATUSES.map(s => <option key={s} value={s} disabled={s === "done" && form.status !== "done" && openBlockers.length > 0}>{trVal("status", s, s.replace("_", " ").replace(/\b\w/g, c => c.toUpperCase()))}</option>)}
                 </select>
+                {openBlockers.length > 0 && form.status !== "done" && <p id="status-blocked" className="field-note">
+                    <Icon name="lock" size={12} /> {tr("Can't be marked done while blocked by: {titles}", {
+                titles: openBlockers.slice(0, 3).map(b => b.title).join(", ")
+              })}
+                  </p>}
               </div>
               <div className="form-group">
                 <label className="form-label">{tr("Priority")}</label>
@@ -551,11 +513,11 @@ export default function TaskModal({
         }}>
               <div className="form-group">
                 <label className="form-label">{tr("Start Date")}</label>
-                <input type="date" className="input" value={form.start_date} onChange={e => set("start_date", e.target.value)} />
+                <DateInput value={form.start_date} onChange={e => set("start_date", e.target.value)} />
               </div>
               <div className="form-group">
                 <label className="form-label">{tr("Due Date")}</label>
-                <input type="date" className="input" value={form.due_date} onChange={e => set("due_date", e.target.value)} />
+                <DateInput value={form.due_date} onChange={e => set("due_date", e.target.value)} />
               </div>
             </div>
 
@@ -623,7 +585,7 @@ export default function TaskModal({
                   flexShrink: 0,
                   border: `2px solid ${s.status === "done" ? SIG.green : "var(--border-soft)"}`,
                   background: s.status === "done" ? SIG.green : "transparent",
-                  color: "#fff",
+                  color: "var(--color-on-fill)",
                   fontSize: 10,
                   display: "flex",
                   alignItems: "center",
@@ -640,7 +602,7 @@ export default function TaskModal({
                       </span>
                       <span style={{
                   fontSize: 10,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   padding: "1px 6px",
                   borderRadius: 3,
                   background: tint(pc, 13),
@@ -660,9 +622,9 @@ export default function TaskModal({
                   height: 20,
                   borderRadius: "50%",
                   background: `hsl(${s.assignee_id * 67 % 360},50%,38%)`,
-                  color: "#fff",
+                  color: "var(--color-on-fill)",
                   fontSize: 10,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -736,11 +698,11 @@ export default function TaskModal({
                   </div>
                   <div className="form-group">
                     <label className="form-label">{tr("Start Date")}</label>
-                    <input type="date" className="input" value={subForm.start_date} onChange={e => setSub("start_date", e.target.value)} />
+                    <DateInput value={subForm.start_date} onChange={e => setSub("start_date", e.target.value)} />
                   </div>
                   <div className="form-group">
                     <label className="form-label">{tr("Due Date")}</label>
-                    <input type="date" className="input" value={subForm.due_date} onChange={e => setSub("due_date", e.target.value)} />
+                    <DateInput value={subForm.due_date} onChange={e => setSub("due_date", e.target.value)} />
                   </div>
                 </div>
                 {subError && <div style={{
@@ -794,9 +756,9 @@ export default function TaskModal({
                   height: 24,
                   borderRadius: "50%",
                   background: `hsl(${c.user_id * 67 % 360},50%,38%)`,
-                  color: "#fff",
+                  color: "var(--color-on-fill)",
                   fontSize: 10,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center"
@@ -837,7 +799,7 @@ export default function TaskModal({
                 <span style={{
               fontSize: 11,
               color: "var(--text-muted)"
-            }}>{tr("Tip: type @ to mention \xB7 Hebrew text auto-aligns right")}</span>
+            }}>{tr("Tip: type @ to mention someone. Hebrew text aligns right on its own.")}</span>
                 <button className="btn btn-primary btn-sm" onClick={sendComment}>{tr("Send")}</button>
               </div>
             </div>
@@ -886,7 +848,7 @@ export default function TaskModal({
                 color: "var(--text-muted)",
                 marginTop: 2
               }}>
-                      {fmtSize(a.size)} · {a.uploader} · {fmtDate(a.created_at)}
+                      <span className="num">{fmtSize(a.size)}</span>, {a.uploader}, <span className="num">{fmtDate(a.created_at)}</span>
                     </div>
                   </div>
                   <a href={downloadUrl(a.id)} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm" style={{
@@ -923,13 +885,14 @@ export default function TaskModal({
 
         {/* ── Collaborators ── */}
         {tab === "collaborators" && <CollaboratorsTab taskId={task?.id} projectMembers={projectMembers} assigneeId={form.assignee_id} collaborators={collaborators} onChanged={reloadCollaborators} />}
+        </fieldset>
 
         <div className="modal-footer">
-          {isEdit && <button className="btn btn-danger btn-sm" onClick={deleteTask} style={{
+          {isEdit && !readOnly && <button className="btn btn-danger btn-sm" onClick={deleteTask} style={{
           marginInlineEnd: "auto"
         }}>{tr("Delete")}</button>}
-          <button className="btn btn-ghost" onClick={onClose}>{tr("Cancel")}</button>
-          {tab === "details" && <button className="btn btn-primary" onClick={save} disabled={loading}>{loading ? tr("Saving\u2026") : tr("Save Task")}</button>}
+          <button className="btn btn-ghost" onClick={onClose}>{readOnly ? tr("Close") : tr("Cancel")}</button>
+          {tab === "details" && !readOnly && <button className="btn btn-primary" onClick={save} disabled={loading}>{loading ? tr("Saving\u2026") : tr("Save Task")}</button>}
         </div>
       </div>
     </div>;
@@ -1187,7 +1150,6 @@ function DependenciesTab({
             }}>
                     <span style={{
                 fontSize: 11,
-                fontFamily: "monospace",
                 color: "var(--text-muted)",
                 flexShrink: 0
               }}>#{t.id}</span>
@@ -1307,9 +1269,9 @@ function CollaboratorsTab({
           borderRadius: "50%",
           flexShrink: 0,
           background: `hsl(${c.id * 67 % 360},50%,38%)`,
-          color: "#fff",
+          color: "var(--color-on-fill)",
           fontSize: 10,
-          fontWeight: 700,
+          fontWeight: 600,
           display: "flex",
           alignItems: "center",
           justifyContent: "center"

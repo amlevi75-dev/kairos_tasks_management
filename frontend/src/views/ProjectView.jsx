@@ -1,7 +1,7 @@
 import { tr, trVal } from "../i18n";
 import { useState, useEffect, useRef } from "react";
 import GanttView from "../components/GanttView";
-import { apiFetch, useAuth, fmtDate, isRTL } from "../App";
+import { apiFetch, useAuth, fmtDate, isRTL, notifyProjectsChanged } from "../App";
 import TaskModal from "../components/TaskModal";
 import TaskCard from "../components/TaskCard";
 import TrashPanel from "../components/TrashPanel";
@@ -9,6 +9,7 @@ import FieldBuilder from "../components/FieldBuilder";
 import InlineEdit from "../components/InlineEdit";
 import CommentPopover from "../components/CommentPopover";
 import { SIG, tint, PRIO_COLORS, STATUS_COLORS, prioColor, statusColor } from "../signals";
+import DateInput from "../components/DateInput";
 import Icon from "../components/Icon";
 const STATUSES = [{
   key: "new",
@@ -27,6 +28,7 @@ const STATUSES = [{
   label: "Done",
   color: SIG.green
 }];
+const PRIO_LABELS = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#ec4899"];
 
 // Native `title` tooltips can't render HTML, so description (now rich text)
@@ -56,6 +58,8 @@ export default function ProjectView({
   const [members, setMembers] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  // A refused move (e.g. dragging a blocked task to Done) is explained here.
+  const [notice, setNotice] = useState("");
   const [categories, setCategories] = useState([]);
   const [filterCategory, setFilterCategory] = useState("");
   const [dependencies, setDependencies] = useState([]);
@@ -269,6 +273,7 @@ export default function ProjectView({
       status: newStatus,
       position: newPosition
     } : t));
+    setNotice("");
     try {
       await apiFetch(`/tasks/${taskId}/move`, {
         method: "POST",
@@ -277,106 +282,61 @@ export default function ProjectView({
           position: newPosition
         })
       });
-    } catch {
+    } catch (e) {
+      setNotice(e.message || tr("Request failed"));
       load();
     }
   };
-  if (!project) return <div style={{
-    padding: 40,
-    color: "var(--text-muted)",
-    fontSize: 14
-  }}>{tr("Loading\u2026")}</div>;
+  if (!project) return <div className="screen-loading" role="status" aria-live="polite">
+      <span className="skeleton skeleton-title" />
+      <span className="skeleton skeleton-bar" />
+      <span className="sr-only">{tr("Loading\u2026")}</span>
+    </div>;
   const isViewer = project.role === "viewer";
+  // An archived project is locked: readable, not editable (the server refuses
+  // writes too). Only the owner's unarchive / delete stay available.
+  const isArchived = !!project.archived;
+  const readOnly = isViewer || isArchived;
+  const unarchive = async () => {
+    setNotice("");
+    try {
+      await apiFetch(`/projects/${projectId}/unarchive`, {
+        method: "POST"
+      });
+      setProject(p => ({
+        ...p,
+        archived: 0
+      }));
+      notifyProjectsChanged();
+    } catch (e) {
+      setNotice(e.message || tr("Request failed"));
+    }
+  };
   const isOwner = project.role === "owner";
   // Light members see only their own tasks — assignee/category filters are
   // meaningless for them, and the members list is not theirs to browse.
   const isLight = project.role === "light_member";
-  return <div style={{
-    display: "flex",
-    flexDirection: "column",
-    height: "100%"
-  }}>
+  return <div className="pv">
 
       {/* ── Header ── */}
-      <div style={{
-      padding: "14px 24px",
-      borderBottom: "1px solid var(--border)",
-      background: "var(--bg-surface)",
-      flexShrink: 0
-    }}>
-        <div style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        marginBottom: 12
-      }}>
-          <div style={{
-          width: 34,
-          height: 34,
-          borderRadius: 8,
-          background: project.color,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontWeight: 700,
-          color: "#fff",
-          fontSize: 15,
-          flexShrink: 0
+      <header className="pv-head">
+        <div className="pv-title-row">
+          <div className="project-mark" aria-hidden="true" style={{
+          "--c": project.color
         }}>
             {project.name[0].toUpperCase()}
           </div>
-          <div style={{
-          flex: 1,
-          minWidth: 0
-        }}>
-            <div style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6
-          }}>
-              <h1 style={{
-              fontSize: 16,
-              fontWeight: 700,
-              margin: 0
-            }}>{project.name}</h1>
-              {isOwner && <button onClick={() => setShowSettings(true)} title={tr("Rename / Settings")} aria-label={tr("Project settings")} className="footer-btn" style={{
-              width: "auto",
-              padding: "3px 5px",
-              color: "var(--text-muted)"
-            }}><Icon name="edit" size={15} /></button>}
+          <div className="pv-title-block">
+            <div className="pv-title-line">
+              <h1 className="pv-title">{project.name}</h1>
+              {isOwner && <button onClick={() => setShowSettings(true)} title={tr("Rename / Settings")} aria-label={tr("Project settings")} className="icon-btn"><Icon name="edit" size={15} /></button>}
             </div>
-            {project.description && <p style={{
-            fontSize: 12,
-            color: "var(--text-muted)",
-            margin: "2px 0 0"
-          }}>{project.description}</p>}
+            {project.description && <p dir="auto" className="pv-desc">{project.description}</p>}
           </div>
 
-          <div style={{
-          display: "flex",
-          gap: 8,
-          alignItems: "center",
-          flexShrink: 0
-        }}>
-            <div style={{
-            display: "flex",
-            background: "var(--bg-elevated)",
-            borderRadius: 6,
-            padding: 2
-          }}>
-              {[["board", "board", "Board"], ["list", "list", "List"], ["gantt", "gantt", "Gantt"]].map(([v, icon, label]) => <button key={v} onClick={() => setView(v)} aria-pressed={view === v} style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "5px 10px",
-              border: "none",
-              borderRadius: 5,
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: "pointer",
-              background: view === v ? "var(--accent)" : "transparent",
-              color: view === v ? "#fff" : "var(--text-secondary)"
-            }}><Icon name={icon} size={14} />{label}</button>)}
+          <div className="pv-actions">
+            <div className="seg">
+              {[["board", "board", "Board"], ["list", "list", "List"], ["gantt", "gantt", "Gantt"]].map(([v, icon, label]) => <button key={v} onClick={() => setView(v)} aria-pressed={view === v}><Icon name={icon} size={14} />{tr(label)}</button>)}
             </div>
           <button className="btn btn-ghost btn-sm" onClick={() => navigate({
             name: "project-analytics",
@@ -384,16 +344,13 @@ export default function ProjectView({
               projectId
             }
           })} title={tr("Analytics")}><Icon name="chart" size={14} /> {tr("Analytics")}</button>
-            {!isViewer && <button className="btn btn-primary btn-sm" onClick={() => setShowNewTask(true)}><Icon name="plus" size={14} /> {tr("Task")}</button>}
+            {!readOnly && <button className="btn btn-primary btn-sm" onClick={() => setShowNewTask(true)}><Icon name="plus" size={14} /> {tr("Task")}</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setShowTrash(true)} title={tr("Trash")} aria-label={tr("Trash")}><Icon name="trash" size={14} /></button>
           </div>
         </div>
 
         {/* Filters */}
-        <div style={{
-        display: "flex",
-        gap: 8
-      }}>
+        <div className="pv-filters">
           <select className="select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
             <option value="">{tr("All Statuses")}</option>
             {STATUSES.map(s => <option key={s.key} value={s.key}>{trVal("status", s.key, s.label)}</option>)}
@@ -428,34 +385,17 @@ export default function ProjectView({
           return f.field_type === "list" ? <select key={fid} className="select" value={val} onChange={e => set(e.target.value)}>
                 <option value="">{tr("All")} {f.label}</option>
                 {opts.map(o => <option key={o} value={o}>{o}</option>)}
-              </select> : <input key={fid} className="input" value={val} placeholder={f.label} onChange={e => set(e.target.value)} type={f.field_type === "date" ? "date" : f.field_type === "number" ? "number" : "text"} style={{
-            fontSize: 12,
-            padding: "5px 8px",
-            width: f.field_type === "date" ? 140 : 120
+              </select> : f.field_type === "date" ? <DateInput key={fid} value={val} aria-label={f.label} className="input input-filter" onChange={e => set(e.target.value)} style={{
+            width: 150
+          }} /> : <input key={fid} value={val} placeholder={f.label} onChange={e => set(e.target.value)} type={f.field_type === "number" ? "number" : "text"} className="input input-filter" style={{
+            width: f.field_type === "date" ? 148 : 128
           }} />;
         })}
-          {Object.keys(fieldFilters).length > 0 && <button onClick={() => setFieldFilters({})} style={{
-          background: "none",
-          border: "none",
-          color: "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 11,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 4
-        }}>
+          {Object.keys(fieldFilters).length > 0 && <button onClick={() => setFieldFilters({})} className="link-btn">
               <Icon name="x" size={12} /> {tr("Clear field filters")}
             </button>}
 
-          <label style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 5,
-          fontSize: 12,
-          color: "var(--text-secondary)",
-          cursor: "pointer",
-          userSelect: "none"
-        }}>
+          <label className="check">
             <input type="checkbox" checked={hideDone} onChange={e => setHideDone(e.target.checked)} />
             {tr("Hide Done")}
           </label>
@@ -469,55 +409,36 @@ export default function ProjectView({
           groupBy
         }} onApply={applyView} onSave={saveCurrentAsView} onDelete={deleteView} />}
 
-          {view === "list" && categories.length > 0 && <div style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          marginInlineStart: 4
-        }}>
-              <span style={{
-            fontSize: 11,
-            color: "var(--text-muted)"
-          }}>{tr("Group by")}</span>
-              <div style={{
-            display: "flex",
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            overflow: "hidden"
-          }}>
-                {[["status", "Status"], ["category", "Category"]].map(([v, label]) => <button key={v} onClick={() => setGroupBy(v)} style={{
-              padding: "4px 10px",
-              fontSize: 12,
-              border: "none",
-              cursor: "pointer",
-              borderInlineEnd: v === "status" ? "1px solid var(--border)" : "none",
-              background: groupBy === v ? "var(--accent)" : "var(--bg-elevated)",
-              color: groupBy === v ? "#fff" : "var(--text-secondary)",
-              fontWeight: groupBy === v ? 600 : 400
-            }}>{label}</button>)}
+          {view === "list" && categories.length > 0 && <div className="pv-groupby">
+              <span>{tr("Group by")}</span>
+              <div className="seg">
+                {[["status", "Status"], ["category", "Category"]].map(([v, label]) => <button key={v} onClick={() => setGroupBy(v)} aria-pressed={groupBy === v}>{tr(label)}</button>)}
               </div>
             </div>}
-          <span style={{
-          fontSize: 12,
-          color: "var(--text-muted)",
-          alignSelf: "center",
-          marginInlineStart: 4
-        }}>
+          <span className="pv-count num" aria-live="polite">
             {tr(filteredTasks.length === 1 ? "1 task" : "{n} tasks", { n: filteredTasks.length })}
           </span>
         </div>
-      </div>
+      </header>
+
+      {isArchived && <div className="notice notice-locked" role="status">
+          <Icon name="lock" size={16} />
+          <span>{tr("This project is archived and locked. Unarchive it to make changes.")}</span>
+          {isOwner && <button className="btn btn-ghost btn-sm" onClick={unarchive}><Icon name="archive" size={14} /> {tr("Unarchive")}</button>}
+        </div>}
+      {notice && <div className="notice" role="alert">
+          <Icon name="blocked" size={16} />
+          <span>{notice}</span>
+          <button className="icon-btn" onClick={() => setNotice("")} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+        </div>}
 
       {/* ── Content ── */}
-      <div style={{
-      flex: 1,
-      overflow: "auto"
-    }}>
-        {view === "board" ? <BoardView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} onDrop={onDrop} /> : view === "gantt" ? <GanttView tasks={filteredTasks} subtaskMap={subtaskMap} dependencies={dependencies} onEdit={setEditTask} /> : <ListView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={!isViewer} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onQuickCreate={onQuickCreate} groupBy={groupBy} onAddSubtask={onAddSubtask} />}
+      <div className="pv-body">
+        {view === "board" ? <BoardView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} onDrop={onDrop} canDrag={!readOnly} /> : view === "gantt" ? <GanttView tasks={filteredTasks} subtaskMap={subtaskMap} dependencies={dependencies} onEdit={setEditTask} /> : <ListView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={!readOnly} projectId={projectId} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onQuickCreate={onQuickCreate} groupBy={groupBy} onAddSubtask={onAddSubtask} />}
       </div>
 
       {/* ── Modals ── */}
-      {(showNewTask || editTask) && <TaskModal task={editTask} projectId={projectId} projectMembers={members} projectCategories={categories} onSave={onTaskSaved} onClose={() => {
+      {(showNewTask || editTask) && <TaskModal readOnly={readOnly} task={editTask} projectId={projectId} projectMembers={members} projectCategories={categories} onSave={onTaskSaved} onClose={() => {
       setShowNewTask(false);
       setEditTask(null);
     }} />}
@@ -527,11 +448,15 @@ export default function ProjectView({
         ...u
       }));
       setShowSettings(false);
+      notifyProjectsChanged();
       load();
-    }} onDeleted={() => navigate({
-      name: "dashboard",
-      params: {}
-    })} />}
+    }} onDeleted={() => {
+      notifyProjectsChanged();
+      navigate({
+        name: "dashboard",
+        params: {}
+      });
+    }} />}
       {showTrash && <TrashPanel projectId={projectId} isOwner={isOwner} onClose={() => setShowTrash(false)} onRestored={load} />}
     </div>;
 }
@@ -669,11 +594,8 @@ function ProjectSettingsModal({
       maxWidth: 580
     }}>
         <div className="modal-header">
-          <span style={{
-          fontWeight: 600,
-          fontSize: 15
-        }}>{tr("Project Settings \u2014")} {project.name}</span>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={14} /></button>
+              <h2 className="modal-title">{tr("Project Settings \u2014")} {project.name}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
         </div>
 
         <div role="tablist" style={{
@@ -865,112 +787,56 @@ function BoardView({
   tasksByStatus,
   subtaskMap,
   onEdit,
-  onDrop
+  onDrop,
+  canDrag = true
 }) {
   const [dragging, setDragging] = useState(null);
   const [overCol, setOverCol] = useState(null);
-  return <div style={{
-    display: "flex",
-    gap: 16,
-    padding: 24,
-    minHeight: "100%",
-    overflowX: "auto"
-  }}>
-      {statuses.map(s => <div key={s.key} onDragOver={e => {
-      e.preventDefault();
-      setOverCol(s.key);
-    }} onDrop={e => {
-      e.preventDefault();
-      if (dragging) {
-        onDrop(dragging.taskId, s.key, (tasksByStatus[s.key] || []).length);
-      }
-      setDragging(null);
-      setOverCol(null);
-    }} onDragLeave={() => setOverCol(null)} style={{
-      width: 272,
-      flexShrink: 0,
-      display: "flex",
-      flexDirection: "column",
-      borderRadius: 10,
-      padding: 4,
-      background: overCol === s.key ? "var(--bg-elevated)" : "transparent",
-      transition: "background 0.15s"
-    }}>
-          <div style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        marginBottom: 10,
-        padding: "0 4px"
-      }}>
-            <span style={{
-          width: 10,
-          height: 10,
-          borderRadius: "50%",
-          background: s.color
-        }} />
-            <span style={{
-          fontSize: 12,
-          fontWeight: 700,
-          color: "var(--text-secondary)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px"
-        }}>{trVal("status", s.key, s.label)}</span>
-            <span style={{
-          marginInlineStart: "auto",
-          fontSize: 11,
-          background: "var(--bg-elevated)",
-          padding: "1px 7px",
-          borderRadius: 10,
-          color: "var(--text-muted)"
-        }}>
-              {(tasksByStatus[s.key] || []).length}
-            </span>
-          </div>
-          <div style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-        flex: 1,
-        minHeight: 80
-      }}>
-            {(tasksByStatus[s.key] || []).map(t => <div key={t.id}>
+  return <div className="board">
+      {statuses.map(s => {
+      const list = tasksByStatus[s.key] || [];
+      return <section key={s.key} aria-label={trVal("status", s.key, s.label)} className={`lane${overCol === s.key ? " is-over" : ""}`} style={{
+        "--c": s.color
+      }} onDragOver={e => {
+        e.preventDefault();
+        setOverCol(s.key);
+      }} onDrop={e => {
+        e.preventDefault();
+        if (dragging) {
+          onDrop(dragging.taskId, s.key, list.length);
+        }
+        setDragging(null);
+        setOverCol(null);
+      }} onDragLeave={() => setOverCol(null)}>
+          <header className="lane-head">
+            <span className="lane-name">{trVal("status", s.key, s.label)}</span>
+            <span className="lane-count num">{list.length}</span>
+          </header>
+          <div className="lane-body">
+            {list.map(t => <div key={t.id} className="lane-item">
                 {/* Parent task card — draggable */}
-                <div draggable onDragStart={e => {
-            setDragging({
-              taskId: t.id
-            });
-            e.dataTransfer.effectAllowed = "move";
-          }} onDragEnd={() => {
-            setDragging(null);
-            setOverCol(null);
-          }} style={{
-            opacity: dragging?.taskId === t.id ? 0.35 : 1,
-            cursor: "grab"
-          }}>
+                <div draggable={canDrag} onDragStart={e => {
+              setDragging({
+                taskId: t.id
+              });
+              e.dataTransfer.effectAllowed = "move";
+            }} onDragEnd={() => {
+              setDragging(null);
+              setOverCol(null);
+            }} className={`lane-drag${canDrag ? "" : " is-locked"}${dragging?.taskId === t.id ? " is-dragging" : ""}`}>
                   <TaskCard task={t} onClick={() => onEdit(t)} />
                 </div>
                 {/* Subtasks — indented, not draggable */}
-                {(subtaskMap[t.id] || []).map(sub => <div key={sub.id} style={{
-            marginInlineStart: 16,
-            marginTop: 4
-          }}>
+                {(subtaskMap[t.id] || []).map(sub => <div key={sub.id} className="lane-sub">
                     <SubtaskRow task={sub} onClick={() => onEdit(sub)} />
                   </div>)}
               </div>)}
-            {(tasksByStatus[s.key] || []).length === 0 && <div style={{
-          border: `2px dashed ${overCol === s.key ? s.color : "var(--border-soft)"}`,
-          borderRadius: 8,
-          padding: "24px 0",
-          textAlign: "center",
-          color: overCol === s.key ? s.color : "var(--text-muted)",
-          fontSize: 12,
-          transition: "all 0.15s"
-        }}>
+            {list.length === 0 && <div className="lane-empty">
                 {overCol === s.key ? tr("Drop here") : tr("Empty")}
               </div>}
           </div>
-        </div>)}
+        </section>;
+    })}
     </div>;
 }
 
@@ -981,59 +847,18 @@ function SubtaskRow({
 }) {
   const pc = prioColor(task.priority);
   const sc = statusColor(task.status);
-  return <button type="button" onClick={onClick} className="pick-row" style={{
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "6px 10px",
-    width: "100%",
-    font: "inherit",
-    color: "inherit",
-    textAlign: "start",
-    background: "var(--bg-elevated)",
-    borderRadius: 6,
-    border: "1px solid var(--border)",
-    borderInlineStart: `3px solid ${pc}`,
-    transition: "background 0.1s"
+  const done = task.status === "done";
+  return <button type="button" onClick={onClick} className={`subtask-slip${done ? " is-done" : ""}`} style={{
+    "--prio": pc
   }}>
-      <Icon name="corner-right" size={12} style={{
-      color: "var(--text-muted)"
-    }} />
-      <span style={{
-      fontSize: 12,
-      flex: 1,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      textDecoration: task.status === "done" ? "line-through" : "none",
-      color: task.status === "done" ? "var(--text-muted)" : "var(--text-primary)"
-    }}>{task.title}</span>
-      <span style={{
-      fontSize: 10,
-      fontWeight: 700,
-      padding: "1px 5px",
-      borderRadius: 3,
-      background: tint(sc, 13),
-      color: sc,
-      flexShrink: 0
-    }}>
-        {task.status.replace("_", " ")}
-      </span>
-      {task.assignee_name && <span title={task.assignee_name} style={{
-      width: 18,
-      height: 18,
-      borderRadius: "50%",
-      background: `hsl(${task.assignee_id * 67 % 360},50%,38%)`,
-      color: "#fff",
-      fontSize: 10,
-      fontWeight: 700,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      flexShrink: 0
-    }}>
-          {task.assignee_name[0]}
-        </span>}
+      <Icon name="corner-right" size={12} className="subtask-slip-mark" />
+      <span className="subtask-slip-title">{task.title}</span>
+      <span className="chip" style={{
+      "--c": sc
+    }}>{trVal("status", task.status, STATUSES.find(x => x.key === task.status)?.label || task.status)}</span>
+      {task.assignee_name && <span className="avatar avatar-sm" title={task.assignee_name} style={{
+      "--c": `hsl(${task.assignee_id * 67 % 360},50%,38%)`
+    }}>{task.assignee_name[0]}</span>}
     </button>;
 }
 
@@ -1058,7 +883,8 @@ function ListView({
   onCommentPosted,
   onQuickCreate,
   groupBy = "status",
-  onAddSubtask
+  onAddSubtask,
+  projectId
 }) {
   const [collapsed, setCollapsed] = useState({});
   const toggle = key => setCollapsed(c => ({
@@ -1100,116 +926,148 @@ function ListView({
     }
   }));
 
-  // Base columns + one per custom field
-  const gridCols = ["minmax(220px,2fr)",
-  // Task
-  "110px",
-  // Status
-  "100px",
-  // Priority
-  "140px",
-  // Assignee
-  "120px",
-  // Due
-  ...(categories.length ? ["130px"] : []), ...customFields.map(() => "140px"), "70px",
-  // Comments
-  "120px" // Created by
-  ].join(" ");
-  const headers = ["Task", "Status", "Priority", "Assignee", "Due", ...(categories.length ? ["Category"] : []), ...customFields.map(f => f.label), "Comments", "Created by"];
-  return <div style={{
-    padding: 24,
-    display: "flex",
-    flexDirection: "column",
-    gap: 14
+  // ── Columns ──────────────────────────────────────────────────────────────
+  // Task is pinned first; every other column can be dragged to a new place
+  // (or moved with Alt + arrow keys). The order is remembered per project in
+  // this browser; columns added later (a new custom field) join at the end.
+  const allCols = [{
+    key: "task",
+    label: tr("Task"),
+    width: "minmax(240px,2fr)",
+    fixed: true
+  }, {
+    key: "status",
+    label: tr("Status"),
+    width: "112px"
+  }, {
+    key: "priority",
+    label: tr("Priority"),
+    width: "104px"
+  }, {
+    key: "assignee",
+    label: tr("Assignee"),
+    width: "132px"
+  }, {
+    key: "due",
+    label: tr("Due"),
+    width: "136px"
+  }, ...(categories.length ? [{
+    key: "category",
+    label: tr("Category"),
+    width: "128px"
+  }] : []), ...customFields.map(f => ({
+    key: `f:${f.field_id ?? f.id}`,
+    label: f.label,
+    width: "124px"
+  })), {
+    key: "comments",
+    label: tr("Comments"),
+    width: "124px"
+  }, {
+    key: "created",
+    label: tr("Created by"),
+    width: "116px"
+  }];
+  const storageKey = `kairos_cols_${projectId}`;
+  const [order, setOrder] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const byKey = Object.fromEntries(allCols.map(c => [c.key, c]));
+  const movable = allCols.filter(c => !c.fixed).map(c => c.key);
+  const orderedKeys = [...order.filter(k => movable.includes(k)), ...movable.filter(k => !order.includes(k))];
+  const columns = [...allCols.filter(c => c.fixed), ...orderedKeys.map(k => byKey[k])];
+  const gridCols = columns.map(c => c.width).join(" ");
+  const saveOrder = keys => {
+    setOrder(keys);
+    try {
+      if (keys.length) localStorage.setItem(storageKey, JSON.stringify(keys));else localStorage.removeItem(storageKey);
+    } catch {}
+  };
+  const moveTo = (key, targetKey) => {
+    if (key === targetKey) return;
+    const next = orderedKeys.filter(k => k !== key);
+    const at = next.indexOf(targetKey);
+    // Dropping on a column after the dragged one lands after it, before → before.
+    const after = orderedKeys.indexOf(key) < orderedKeys.indexOf(targetKey);
+    next.splice(after ? at + 1 : at, 0, key);
+    saveOrder(next);
+  };
+  const step = (key, delta) => {
+    const i = orderedKeys.indexOf(key);
+    const j = i + delta;
+    if (j < 0 || j >= orderedKeys.length) return;
+    const next = [...orderedKeys];
+    [next[i], next[j]] = [next[j], next[i]];
+    saveOrder(next);
+  };
+  const [dragKey, setDragKey] = useState(null);
+  const [overKey, setOverKey] = useState(null);
+  const reorderHint = tr("Drag to reorder columns, or use Alt and the arrow keys");
+  const headerRow = <div className="group-cols" role="row" style={{
+    gridTemplateColumns: gridCols
   }}>
+      {columns.map(c => <div key={c.key} role="columnheader" className={`col-head${c.fixed ? " is-fixed" : ""}${dragKey === c.key ? " is-dragging" : ""}${overKey === c.key && dragKey !== c.key ? " is-over" : ""}`} draggable={!c.fixed} tabIndex={c.fixed ? undefined : 0} title={c.fixed ? c.label : `${c.label}. ${reorderHint}`} aria-description={c.fixed ? undefined : reorderHint} onDragStart={e => {
+      setDragKey(c.key);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", c.key);
+    }} onDragOver={e => {
+      if (dragKey && !c.fixed) {
+        e.preventDefault();
+        setOverKey(c.key);
+      }
+    }} onDragLeave={() => setOverKey(k => k === c.key ? null : k)} onDrop={e => {
+      e.preventDefault();
+      if (dragKey && !c.fixed) moveTo(dragKey, c.key);
+      setDragKey(null);
+      setOverKey(null);
+    }} onDragEnd={() => {
+      setDragKey(null);
+      setOverKey(null);
+    }} onKeyDown={e => {
+      if (c.fixed || !e.altKey || e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      // "Forward" follows the reading direction, so it mirrors in Hebrew.
+      const rtl = document.documentElement.dir === "rtl";
+      step(c.key, e.key === "ArrowRight" !== rtl ? 1 : -1);
+    }}>
+          {!c.fixed && <Icon name="grip" size={12} className="col-grip" />}
+          <span className="col-label">{c.label}</span>
+        </div>)}
+    </div>;
+  return <div className="groups">
+      {order.length > 0 && <div className="groups-tools">
+          <button type="button" className="link-btn" onClick={() => saveOrder([])}>{tr("Reset column order")}</button>
+        </div>}
       {groups.map(s => {
       const list = s.tasks;
       const isCollapsed = collapsed[s.key];
       const totalWithSubs = list.reduce((n, t) => n + 1 + (subtaskMap[t.id] || []).length, 0);
-      return <div key={s.key} style={{
-        background: "var(--bg-surface)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-lg)",
-        overflow: "hidden"
+      return <section key={s.key} className={`group${isCollapsed ? " is-collapsed" : ""}`} style={{
+        "--c": s.color
       }}>
             {/* Zone header */}
-            <button type="button" onClick={() => toggle(s.key)} aria-expanded={!isCollapsed} style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          padding: "13px 16px",
-          width: "100%",
-          font: "inherit",
-          textAlign: "start",
-          border: "none",
-          background: "var(--bg-elevated)",
-          cursor: "pointer",
-          borderBottom: isCollapsed ? "none" : "1px solid var(--border)"
-        }}>
-              <span style={{
-            width: 10,
-            height: 10,
-            borderRadius: "50%",
-            background: s.color,
-            flexShrink: 0
-          }} />
-              <span style={{
-            fontSize: 13,
-            fontWeight: 700,
-            color: s.color,
-            textTransform: "uppercase",
-            letterSpacing: "0.5px"
-          }}>{trVal("status", s.key, s.label)}</span>
-              <span style={{
-            fontSize: 11,
-            background: tint(s.color, 13),
-            color: s.color,
-            padding: "2px 9px",
-            borderRadius: 10,
-            fontWeight: 600
-          }}>
-                {list.length}{totalWithSubs > list.length ? ` + ${totalWithSubs - list.length} sub` : ""}
+            <button type="button" className="group-head" onClick={() => toggle(s.key)} aria-expanded={!isCollapsed}>
+              <Icon name={isCollapsed ? "chevron-right" : "chevron-down"} className={isCollapsed ? "icon-dir" : undefined} />
+              <span className="group-name">{s.label}</span>
+              <span className="group-count num">
+                {list.length}{totalWithSubs > list.length ? ` + ${totalWithSubs - list.length} ${tr("sub")}` : ""}
               </span>
-              <Icon name={isCollapsed ? "chevron-right" : "chevron-down"} style={{
-            marginInlineStart: "auto",
-            color: "var(--text-muted)"
-          }} />
             </button>
 
-            {!isCollapsed && <div style={{
-          overflowX: "auto"
-        }}>
-                <div style={{
-            minWidth: "fit-content"
-          }}>
-                  <div style={{
-              display: "grid",
-              gridTemplateColumns: gridCols,
-              gap: 10,
-              padding: "7px 16px",
-              borderBottom: "1px solid var(--border)"
-            }}>
-                    {headers.map((h, i) => <div key={i} style={{
-                fontSize: 10,
-                fontWeight: 700,
-                color: "var(--text-muted)",
-                textTransform: "uppercase",
-                letterSpacing: "0.5px",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap"
-              }} title={h}>{h}</div>)}
-                  </div>
-                  {list.length === 0 && <div style={{
-              padding: "16px",
-              color: "var(--text-muted)",
-              fontSize: 13
-            }}>{tr("No tasks")}</div>}
-                  {list.map(t => <TaskRowGroup key={t.id} task={t} subtasks={subtaskMap[t.id] || []} onEdit={onEdit} gridCols={gridCols} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtask={onAddSubtask} />)}
-                  {canEdit && <QuickAddRow preset={s.preset} groupLabel={s.label} gridCols={gridCols} onCreate={onQuickCreate} />}
+            {!isCollapsed && <div className="group-scroll">
+                <div className="group-table" role="table" aria-label={s.label}>
+                  {headerRow}
+                  {list.length === 0 && <div className="group-empty">{tr("No tasks")}</div>}
+                  {list.map(t => <TaskRowGroup key={t.id} task={t} subtasks={subtaskMap[t.id] || []} onEdit={onEdit} gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtask={onAddSubtask} />)}
+                  {canEdit && !(groupBy === "status" && s.key === "done") && <QuickAddRow preset={s.preset} groupLabel={s.label} gridCols={gridCols} onCreate={onQuickCreate} />}
                 </div>
               </div>}
-          </div>;
+          </section>;
     })}
     </div>;
 }
@@ -1218,6 +1076,7 @@ function ListRow({
   onEdit,
   indent,
   gridCols,
+  columns = [],
   members = [],
   categories = [],
   customFields = [],
@@ -1255,239 +1114,96 @@ function ListRow({
     onFieldChanged?.(t.id, fieldId, value);
   };
   const overdue = t.due_date && t.status !== "done" && new Date(t.due_date) < new Date(new Date().toDateString());
-  return <div onClick={() => onEdit(t)}
-  // The row holds inline editors, so it can't be a <button>; it's
-  // still focusable and opens the task on Enter (when focus is on the row
-  // itself, not on one of its editors).
-  tabIndex={0} aria-label={`Open task: ${t.title}`} onKeyDown={e => {
-    if (e.key === "Enter" && e.target === e.currentTarget) {
-      e.preventDefault();
-      onEdit(t);
-    }
-  }} className="pick-row" style={{
-    display: "grid",
-    gridTemplateColumns: gridCols,
-    gap: 12,
-    alignItems: "center",
-    // Taller rows: more vertical room so the filled status/priority
-    // chips (and any wrapped task title) have breathing room instead
-    // of feeling cramped against a thin row.
-    paddingBlock: indent ? 12 : 16,
-    paddingInline: indent ? "32px 16px" : 16,
-    minHeight: indent ? 44 : 56,
-    borderBottom: "1px solid var(--border)",
-    cursor: "pointer",
-    transition: "background 0.1s",
-    background: indent ? "var(--bg-base)" : "transparent"
-  }}>
-      {/* Title */}
-      <div style={{
-      display: "flex",
-      alignItems: "center",
-      gap: 6,
-      minWidth: 0
-    }}>
-        {indent && <Icon name="corner-right" size={12} style={{
-        color: "var(--text-muted)"
-      }} />}
+  const titleRtl = isRTL(t.title);
+  const cells = {
+    // Only the title follows its own language (an English title in the Hebrew
+    // UI reads left to right, and the other way round); every other cell is
+    // centred.
+    task: <div className="list-title" dir={titleRtl ? "rtl" : "ltr"}>
+        {indent && <Icon name="corner-right" size={12} className="list-sub-mark icon-dir" />}
         {!indent && subtaskCount > 0 && <button onClick={e => {
         e.stopPropagation();
         onToggleSubtasks?.();
-      }} title={subtasksExpanded ? tr(subtaskCount === 1 ? "Collapse 1 subtask" : "Collapse {n} subtasks", { n: subtaskCount }) : tr(subtaskCount === 1 ? "Expand 1 subtask" : "Expand {n} subtasks", { n: subtaskCount })} style={{
-        flexShrink: 0,
-        width: 16,
-        height: 16,
-        lineHeight: 1,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 4,
-        cursor: "pointer",
-        fontSize: 10,
-        background: "transparent",
-        color: "var(--text-muted)",
-        border: "none",
-        transform: subtasksExpanded ? "rotate(90deg)" : "none",
-        transition: "transform 0.12s"
-      }} aria-expanded={subtasksExpanded} aria-label={subtasksExpanded ? "Collapse subtasks" : "Expand subtasks"}><Icon name="chevron-right" size={12} /></button>}
-        {!indent && subtaskCount === 0 && <span style={{
-        width: 16,
-        flexShrink: 0
-      }} />}
+      }} title={subtasksExpanded ? tr(subtaskCount === 1 ? "Collapse 1 subtask" : "Collapse {n} subtasks", { n: subtaskCount }) : tr(subtaskCount === 1 ? "Expand 1 subtask" : "Expand {n} subtasks", { n: subtaskCount })} aria-expanded={subtasksExpanded} aria-label={subtasksExpanded ? tr("Collapse subtasks") : tr("Expand subtasks")} className={`row-toggle${subtasksExpanded ? " is-open" : ""}`}><Icon name="chevron-right" size={12} className="icon-dir" /></button>}
+        {!indent && subtaskCount === 0 && <span className="row-toggle-space" />}
 
         {!indent && canEdit && onAddSubtaskClick && <button onClick={e => {
         e.stopPropagation();
         onAddSubtaskClick();
-      }} title={tr("Add a subtask")} aria-label={tr("Add a subtask")} className="row-add-sub" style={{
-        flexShrink: 0,
-        width: 18,
-        height: 18,
-        lineHeight: 1,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 4,
-        cursor: "pointer",
-        fontSize: 13,
-        background: "transparent",
-        color: "var(--text-muted)",
-        border: "1px solid var(--border-soft)"
-      }} onMouseEnter={e => {
-        e.currentTarget.style.background = "var(--accent)";
-        e.currentTarget.style.color = "#fff";
-      }} onMouseLeave={e => {
-        e.currentTarget.style.background = "transparent";
-        e.currentTarget.style.color = "var(--text-muted)";
-      }}>+</button>}
-        <div style={{
-        flex: 1,
-        minWidth: 0
-      }}>
-          <InlineEdit value={t.title} readOnly={!canEdit} onSave={v => saveTask("title", v)} title={stripHtml(t.description) || t.title} rtl={isRTL(t.title)} render={v => <>
-                <span style={{
-            fontSize: 13,
-            fontWeight: indent ? 400 : 500,
-            color: t.status === "done" ? "var(--text-muted)" : "var(--text-primary)",
-            textDecoration: t.status === "done" ? "line-through" : "none"
-          }}>{v}</span>
-                {!indent && subtaskCount > 0 && <span style={{
-            fontSize: 10,
-            fontWeight: 600,
-            color: "var(--text-muted)",
-            background: "var(--bg-elevated)",
-            border: "1px solid var(--border-soft)",
-            borderRadius: 99,
-            padding: "0 6px",
-            marginInlineStart: 6,
-            flexShrink: 0
-          }}>{subtaskCount}</span>}
+      }} title={tr("Add a subtask")} aria-label={tr("Add a subtask")} className="row-add-sub"><Icon name="plus" size={12} /></button>}
+        <div className="list-title-text">
+          <InlineEdit value={t.title} readOnly={!canEdit} onSave={v => saveTask("title", v)} title={stripHtml(t.description) || t.title} rtl={titleRtl} align="start" render={v => <>
+                <span className={`list-title-label${t.status === "done" ? " is-done" : ""}`}>{v}</span>
+                {!indent && subtaskCount > 0 && <span className="chip chip-quiet num">{subtaskCount}</span>}
               </>} />
         </div>
-      </div>
-
-      {/* Status — filled full-width chip, matching the reference board's
-          solid status pill rather than a small tinted badge. */}
-      <InlineEdit type="select" value={t.status} readOnly={!canEdit} options={STATUSES.map(s => ({
+      </div>,
+    status: <InlineEdit type="select" value={t.status} readOnly={!canEdit} options={STATUSES.map(s => ({
       value: s.key,
       label: trVal("status", s.key, s.label)
     }))} onSave={v => saveTask("status", v)} render={v => {
       const s = STATUSES.find(x => x.key === v);
-      return <span style={{
-        display: "block",
-        width: "100%",
-        textAlign: "center",
-        fontSize: 11,
-        fontWeight: 700,
-        padding: "6px 8px",
-        borderRadius: 6,
-        background: tint(s?.color || SIG.slate, 16),
-        color: s?.color || SIG.slate,
-        textTransform: "uppercase",
-        letterSpacing: "0.3px",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap"
+      return <span className="cell-chip" style={{
+        "--c": s?.color || SIG.slate
       }}>{trVal("status", v, s?.label || v)}</span>;
-    }} />
-
-      {/* Priority — same filled-chip treatment as status */}
-      <InlineEdit type="select" value={t.priority} readOnly={!canEdit} options={["low", "medium", "high", "critical"].map(p => ({
+    }} />,
+    priority: <InlineEdit type="select" value={t.priority} readOnly={!canEdit} options={["low", "medium", "high", "critical"].map(p => ({
       value: p,
-      label: trVal("prio", p, p)
-    }))} onSave={v => saveTask("priority", v)} render={v => <span style={{
-      display: "block",
-      width: "100%",
-      textAlign: "center",
-      fontSize: 11,
-      fontWeight: 700,
-      padding: "6px 8px",
-      borderRadius: 6,
-      background: tint(prioColor(v), 16),
-      color: prioColor(v),
-      textTransform: "capitalize",
-      letterSpacing: "0.2px",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    }}>{trVal("prio", v, v)}</span>} />
-
-      {/* Assignee */}
-      <InlineEdit type="select" value={t.assignee_id != null ? String(t.assignee_id) : ""} readOnly={!canEdit} placeholder={tr("Unassigned")} options={members.map(m => ({
+      label: trVal("prio", p, PRIO_LABELS[p] || p)
+    }))} onSave={v => saveTask("priority", v)} render={v => <span className="cell-chip cell-chip-line" style={{
+      "--c": prioColor(v)
+    }}>{trVal("prio", v, PRIO_LABELS[v] || v)}</span>} />,
+    assignee: <InlineEdit type="select" value={t.assignee_id != null ? String(t.assignee_id) : ""} readOnly={!canEdit} placeholder={tr("Unassigned")} options={members.map(m => ({
       value: String(m.id),
       label: m.display_name
-    }))} onSave={v => saveTask("assignee_id", v ? Number(v) : null)} render={() => t.assignee_name || <span style={{
-      color: "var(--text-muted)"
-    }}>{tr("Unassigned")}</span>} />
-
-      {/* Due date */}
-      <InlineEdit type="date" value={t.due_date || ""} readOnly={!canEdit} onSave={v => saveTask("due_date", v)} render={v => v ? <span style={{
-      display: "inline-flex",
-      alignItems: "center",
-      gap: 4,
-      color: overdue ? SIG.red : "var(--text-secondary)",
-      fontWeight: overdue ? 600 : 400
-    }}>
-              {overdue && <Icon name="bell-ring" size={12} label="Overdue" />}{fmtDate(v)}
-            </span> : <span style={{
-      color: "var(--text-muted)"
-    }}>—</span>} />
-
-      {/* Category */}
-      {categories.length > 0 && <InlineEdit type="select" value={t.category_id != null ? String(t.category_id) : ""} readOnly={!canEdit} options={categories.map(c => ({
+    }))} onSave={v => saveTask("assignee_id", v ? Number(v) : null)} render={() => t.assignee_name || <span className="cell-quiet">{tr("Unassigned")}</span>} />,
+    due: <InlineEdit type="date" value={t.due_date || ""} readOnly={!canEdit} onSave={v => saveTask("due_date", v)} render={v => v ? <span className={`cell-date num${overdue ? " is-late" : ""}`}>
+              {overdue && <Icon name="bell-ring" size={12} label={tr("Overdue")} />}{fmtDate(v)}
+            </span> : <span className="cell-quiet" aria-label={tr("No date")}>–</span>} />,
+    category: <InlineEdit type="select" value={t.category_id != null ? String(t.category_id) : ""} readOnly={!canEdit} options={categories.map(c => ({
       value: String(c.id),
       label: c.name
-    }))} onSave={v => saveTask("category_id", v ? Number(v) : null)} render={() => t.category_name ? <span style={{
-      fontSize: 11,
-      fontWeight: 600,
-      padding: "2px 8px",
-      borderRadius: 99,
-      background: tint(t.category_color || SIG.slate, 13),
-      color: t.category_color || SIG.slate
+    }))} onSave={v => saveTask("category_id", v ? Number(v) : null)} render={() => t.category_name ? <span className="chip" style={{
+      "--c": t.category_color || SIG.slate
     }}>
                 {t.category_name}
-              </span> : <span style={{
-      color: "var(--text-muted)"
-    }}>—</span>} />}
-
-      {/* Custom fields — one column each */}
-      {customFields.map(f => {
-      const fid = String(f.field_id ?? f.id);
-      let opts = [];
-      if (f.field_type === "list") {
-        try {
-          opts = f.options ? JSON.parse(f.options) : [];
-        } catch {
-          opts = [];
-        }
-      }
-      return <InlineEdit key={fid} type={f.field_type === "list" ? "select" : f.field_type === "date" ? "date" : f.field_type === "number" ? "number" : "text"} value={vals[fid] ?? ""} readOnly={!canEdit} options={opts.map(o => ({
-        value: o,
-        label: o
-      }))} onSave={v => saveField(fid, v)} align={f.field_type === "number" ? "right" : "left"} title={f.label}
-      // RTL only makes sense for free text — a number or date is
-      // always formatted LTR regardless of the project's language,
-      // and a list value is a fixed option the admin defined.
-      rtl={f.field_type === "text" && isRTL(vals[fid])} />;
-    })}
-
-      {/* Comments — opens a popover, no need for the full task form */}
-      <CommentPopover taskId={t.id} taskTitle={t.title} count={t.comment_count || 0} members={members} canComment={canEdit} onPosted={onCommentPosted} />
-
-      {/* Created by */}
-      <div style={{
-      fontSize: 11,
-      color: "var(--text-muted)",
-      overflow: "hidden"
-    }}>
-        <div style={{
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap"
-      }}>{t.reporter_name || "—"}</div>
-        <div style={{
-        fontSize: 10
-      }}>{fmtDate(t.created_at)}</div>
+              </span> : <span className="cell-quiet">–</span>} />,
+    comments: <CommentPopover taskId={t.id} taskTitle={t.title} count={t.comment_count || 0} members={members} canComment={canEdit} onPosted={onCommentPosted} />,
+    created: <div className="cell-by">
+        <div>{t.reporter_name || "–"}</div>
+        <div className="num">{fmtDate(t.created_at)}</div>
       </div>
+  };
+  // Custom fields: one column each.
+  customFields.forEach(f => {
+    const fid = String(f.field_id ?? f.id);
+    let opts = [];
+    if (f.field_type === "list") {
+      try {
+        opts = f.options ? JSON.parse(f.options) : [];
+      } catch {
+        opts = [];
+      }
+    }
+    cells[`f:${fid}`] = <InlineEdit type={f.field_type === "list" ? "select" : f.field_type === "date" ? "date" : f.field_type === "number" ? "number" : "text"} value={vals[fid] ?? ""} readOnly={!canEdit} options={opts.map(o => ({
+      value: o,
+      label: o
+    }))} onSave={v => saveField(fid, v)} title={f.label} render={f.field_type === "date" ? v => v ? <span className="num">{fmtDate(v)}</span> : <span className="cell-quiet">–</span> : undefined} />;
+  });
+  return <div onClick={() => onEdit(t)}
+  // The row holds inline editors, so it can't be a <button>; it's
+  // still focusable and opens the task on Enter (when focus is on the row
+  // itself, not on one of its editors).
+  tabIndex={0} aria-label={`${tr("Open task")}: ${t.title}`} onKeyDown={e => {
+    if (e.key === "Enter" && e.target === e.currentTarget) {
+      e.preventDefault();
+      onEdit(t);
+    }
+  }} className={`list-row${indent ? " is-sub" : ""}`} role="row" style={{
+    gridTemplateColumns: gridCols,
+    "--prio": pc
+  }}>
+      {columns.map(c => <div key={c.key} role="cell" className={`cell${c.key === "task" ? " cell-task" : ""}`}>{cells[c.key]}</div>)}
     </div>;
 }
 
@@ -1531,42 +1247,14 @@ function QuickAddRow({
     }
   };
   if (!active) {
-    return <button type="button" onClick={() => setActive(true)} style={{
-      width: "100%",
-      font: "inherit",
-      textAlign: "start",
-      border: "none",
-      background: "transparent",
-      padding: "9px 16px",
-      cursor: "pointer",
-      fontSize: 12,
-      color: "var(--text-muted)",
-      display: "flex",
-      alignItems: "center",
-      gap: 6,
-      borderTop: "1px solid var(--border)",
-      transition: "background 0.12s"
-    }} onMouseEnter={e => {
-      e.currentTarget.style.background = "var(--bg-hover)";
-      e.currentTarget.style.color = "var(--accent-text)";
-    }} onMouseLeave={e => {
-      e.currentTarget.style.background = "transparent";
-      e.currentTarget.style.color = "var(--text-muted)";
-    }}>
+    return <button type="button" className="quick-add" onClick={() => setActive(true)}>
         <Icon name="plus" size={14} />
         {tr("Add task to")} {groupLabel}
       </button>;
   }
-  return <div style={{
-    borderTop: "1px solid var(--border)",
-    background: "var(--bg-elevated)"
-  }}>
-      <div style={{
-      display: "grid",
-      gridTemplateColumns: gridCols,
-      gap: 10,
-      alignItems: "center",
-      padding: "8px 16px"
+  return <div className="composer">
+      <div className="composer-row" style={{
+      gridTemplateColumns: gridCols
     }}>
         <input ref={inputRef} className="input" placeholder={`New task in ${groupLabel}…`} value={title} disabled={busy} onChange={e => setTitle(e.target.value)} onKeyDown={e => {
         if (e.key === "Enter") {
@@ -1580,42 +1268,23 @@ function QuickAddRow({
         }
       }} onBlur={() => {
         if (!title.trim() && !busy) setActive(false);
-      }} style={{
-        fontSize: 13,
-        padding: "4px 8px"
       }} />
-        <div style={{
-        gridColumn: "2 / -1",
-        display: "flex",
-        alignItems: "center",
-        gap: 8
-      }}>
-          <button className="btn btn-primary btn-sm" onMouseDown={e => e.preventDefault()} onClick={submit} disabled={busy || !title.trim()} style={{
-          fontSize: 12
-        }}>
+        <div className="composer-actions">
+          <button className="btn btn-primary btn-sm" onMouseDown={e => e.preventDefault()} onClick={submit} disabled={busy || !title.trim()}>
             {busy ? tr("Adding\u2026") : tr("Add")}
           </button>
           <button className="btn btn-ghost btn-sm" onMouseDown={e => e.preventDefault()} onClick={() => {
           setTitle("");
           setActive(false);
-        }} style={{
-          fontSize: 12
         }}>
             {tr("Cancel")}
           </button>
-          <span style={{
-          fontSize: 11,
-          color: "var(--text-muted)"
-        }}>
-            {tr("Enter adds and stays open \xB7 Esc closes \xB7 edit the other fields inline")}
+          <span className="composer-hint">
+            {tr("Enter adds and stays open. Esc closes. Edit the other fields inline.")}
           </span>
         </div>
       </div>
-      {error && <div style={{
-      padding: "0 16px 8px",
-      fontSize: 11,
-      color: "var(--sig-red)"
-    }}>{error}</div>}
+      {error && <div className="composer-error" role="alert">{error}</div>}
     </div>;
 }
 
@@ -1627,6 +1296,7 @@ function TaskRowGroup({
   subtasks,
   onEdit,
   gridCols,
+  columns,
   members,
   categories,
   customFields,
@@ -1642,9 +1312,9 @@ function TaskRowGroup({
   // deliberately collapses a group.
   const [expanded, setExpanded] = useState(true);
   return <div>
-      <ListRow task={task} onEdit={onEdit} gridCols={gridCols} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtaskClick={() => setAdding(true)} subtaskCount={subtasks.length} subtasksExpanded={expanded} onToggleSubtasks={() => setExpanded(e => !e)} />
+      <ListRow task={task} onEdit={onEdit} gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtaskClick={() => setAdding(true)} subtaskCount={subtasks.length} subtasksExpanded={expanded} onToggleSubtasks={() => setExpanded(e => !e)} />
 
-      {expanded && subtasks.map(sub => <ListRow key={sub.id} task={sub} onEdit={onEdit} indent gridCols={gridCols} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} />)}
+      {expanded && subtasks.map(sub => <ListRow key={sub.id} task={sub} onEdit={onEdit} indent gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} />)}
 
       {adding && <SubtaskAddRow parent={task} gridCols={gridCols} onCreate={onAddSubtask} onClose={() => setAdding(false)} />}
     </div>;
@@ -1686,27 +1356,12 @@ function SubtaskAddRow({
       setBusy(false);
     }
   };
-  return <div style={{
-    background: "var(--bg-elevated)",
-    borderBottom: "1px solid var(--border)"
-  }}>
-      <div style={{
-      display: "grid",
-      gridTemplateColumns: gridCols,
-      gap: 10,
-      alignItems: "center",
-      paddingBlock: 7,
-      paddingInline: "32px 16px"
+  return <div className="composer is-sub">
+      <div className="composer-row" style={{
+      gridTemplateColumns: gridCols
     }}>
-        <div style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        minWidth: 0
-      }}>
-          <Icon name="corner-right" size={12} style={{
-          color: "var(--text-muted)"
-        }} />
+        <div className="list-title">
+          <Icon name="corner-right" size={12} className="list-sub-mark" />
           <input ref={inputRef} className="input" placeholder={`New subtask of "${parent.title}"…`} value={title} disabled={busy} onChange={e => setTitle(e.target.value)} onKeyDown={e => {
           e.stopPropagation();
           if (e.key === "Enter") {
@@ -1719,40 +1374,19 @@ function SubtaskAddRow({
           }
         }} onBlur={() => {
           if (!title.trim() && !busy) onClose();
-        }} style={{
-          fontSize: 13,
-          padding: "3px 8px",
-          flex: 1
         }} />
         </div>
-        <div style={{
-        gridColumn: "2 / -1",
-        display: "flex",
-        alignItems: "center",
-        gap: 8
-      }}>
-          <button className="btn btn-primary btn-sm" onMouseDown={e => e.preventDefault()} onClick={submit} disabled={busy || !title.trim()} style={{
-          fontSize: 12
-        }}>
+        <div className="composer-actions">
+          <button className="btn btn-primary btn-sm" onMouseDown={e => e.preventDefault()} onClick={submit} disabled={busy || !title.trim()}>
             {busy ? tr("Adding\u2026") : tr("Add subtask")}
           </button>
-          <button className="btn btn-ghost btn-sm" onMouseDown={e => e.preventDefault()} onClick={onClose} style={{
-          fontSize: 12
-        }}>{tr("Cancel")}</button>
-          <span style={{
-          fontSize: 11,
-          color: "var(--text-muted)"
-        }}>
-            {tr("Enter adds and stays open \xB7 Esc closes")}
+          <button className="btn btn-ghost btn-sm" onMouseDown={e => e.preventDefault()} onClick={onClose}>{tr("Cancel")}</button>
+          <span className="composer-hint">
+            {tr("Enter adds and stays open. Esc closes.")}
           </span>
         </div>
       </div>
-      {error && <div style={{
-      paddingBlock: "0 8px",
-      paddingInline: "32px 16px",
-      fontSize: 11,
-      color: "var(--sig-red)"
-    }}>{error}</div>}
+      {error && <div className="composer-error" role="alert">{error}</div>}
     </div>;
 }
 
@@ -1788,12 +1422,7 @@ function SavedViewsControl({
       setBusy(false);
     }
   };
-  return <div style={{
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    position: "relative"
-  }}>
+  return <div className="views-control">
       {savedViews.length > 0 && <select className="select" value={activeViewId || ""} onChange={e => {
       const v = savedViews.find(x => String(x.id) === e.target.value);
       if (v) onApply(v);
@@ -1802,59 +1431,24 @@ function SavedViewsControl({
           {savedViews.map(v => <option key={v.id} value={String(v.id)}>{v.name}</option>)}
         </select>}
 
-      {activeViewId && <button onClick={() => onDelete(activeViewId)} title={tr("Delete this saved view")} aria-label={tr("Delete this saved view")} style={{
-      background: "none",
-      border: "none",
-      color: "var(--text-muted)",
-      cursor: "pointer",
-      display: "inline-flex"
-    }}>
+      {activeViewId && <button onClick={() => onDelete(activeViewId)} title={tr("Delete this saved view")} aria-label={tr("Delete this saved view")} className="icon-btn">
           <Icon name="x" size={14} />
         </button>}
 
-      {!saving ? <button onClick={() => setSaving(true)} disabled={!hasAnyFilter} title={hasAnyFilter ? "Save current filters as a view" : "Set some filters first"} className="btn btn-ghost btn-sm" style={{
-      fontSize: 12
-    }}>
-          {tr("\u2B50 Save view")}
-        </button> : <div style={{
-      position: "absolute",
-      top: "calc(100% + 6px)",
-      insetInlineStart: 0,
-      zIndex: 50,
-      background: "var(--bg-surface)",
-      border: "1px solid var(--border-soft)",
-      borderRadius: 8,
-      boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
-      padding: 10,
-      display: "flex",
-      flexDirection: "column",
-      gap: 6,
-      width: 220
-    }}>
+      {!saving ? <button onClick={() => setSaving(true)} disabled={!hasAnyFilter} title={hasAnyFilter ? "Save current filters as a view" : "Set some filters first"} className="btn btn-ghost btn-sm">
+          <Icon name="star" size={14} /> {tr("Save view")}
+        </button> : <div className="popover views-popover">
           <input className="input" placeholder={tr("View name\u2026")} autoFocus value={name} onChange={e => setName(e.target.value)} onKeyDown={e => {
         if (e.key === "Enter") submit();
         if (e.key === "Escape") setSaving(false);
-      }} style={{
-        fontSize: 13
       }} />
-          {error && <div style={{
-        fontSize: 11,
-        color: "var(--sig-red)"
-      }}>{error}</div>}
-          <div style={{
-        display: "flex",
-        gap: 6
-      }}>
-            <button className="btn btn-primary btn-sm" onClick={submit} disabled={busy || !name.trim()} style={{
-          fontSize: 12,
-          flex: 1
-        }}>{busy ? tr("Saving\u2026") : tr("Save")}</button>
+          {error && <div className="composer-error" role="alert">{error}</div>}
+          <div className="views-popover-actions">
+            <button className="btn btn-primary btn-sm" onClick={submit} disabled={busy || !name.trim()}>{busy ? tr("Saving\u2026") : tr("Save")}</button>
             <button className="btn btn-ghost btn-sm" onClick={() => {
           setSaving(false);
           setName("");
           setError("");
-        }} style={{
-          fontSize: 12
         }}>{tr("Cancel")}</button>
           </div>
         </div>}

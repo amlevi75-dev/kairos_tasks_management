@@ -4,7 +4,7 @@ from typing import Optional
 from database import get_db
 from database import _ConnWrapper as DbConn
 from auth_helper import get_current_user
-from routes.projects import check_project_access
+from routes.projects import check_project_access, ensure_not_archived
 
 router = APIRouter()
 
@@ -30,6 +30,7 @@ def list_categories(project_id: int, user=Depends(get_current_user), db: DbConn 
 @router.post("/{project_id}/categories")
 def create_category(project_id: int, body: CategoryCreate, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     try:
         row = db.execute(
             "INSERT INTO project_categories (project_id, name, color, position) VALUES (%s,%s,%s,%s) RETURNING id",
@@ -46,6 +47,7 @@ def create_category(project_id: int, body: CategoryCreate, user=Depends(get_curr
 @router.patch("/{project_id}/categories/{cat_id}")
 def update_category(project_id: int, cat_id: int, body: CategoryUpdate, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     updates = body.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=400, detail="Nothing to update")
@@ -57,6 +59,7 @@ def update_category(project_id: int, cat_id: int, body: CategoryUpdate, user=Dep
 @router.delete("/{project_id}/categories/{cat_id}")
 def delete_category(project_id: int, cat_id: int, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     check_project_access(db, project_id, user["user_id"], min_role="owner")
+    ensure_not_archived(db, project_id)
     db.execute("DELETE FROM project_categories WHERE id=%s AND project_id=%s", (cat_id, project_id))
     db.commit()
     return {"ok": True}
