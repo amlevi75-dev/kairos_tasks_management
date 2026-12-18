@@ -25,6 +25,31 @@ def _notify_nodered_async(task: dict, event: str) -> None:
     """
     threading.Thread(target=notify_nodered, args=(task, event), daemon=True).start()
 
+def _dispatch_automation_event(task: dict, event: str, old_status: str | None = None, new_status: str | None = None) -> None:
+    """
+    Fire the automation rule engine for this task event. Non-blocking —
+    schedules the Taskiq publish onto the main event loop (see
+    taskiq_app.dispatch's docstring for why it has to be that loop
+    specifically, and why a fire-and-forget background thread with its
+    own asyncio.run() — the first attempt — doesn't work here: an asyncpg
+    connection pool is bound to the loop that created it, and a thread
+    spinning up its own fresh loop via asyncio.run() can't touch a pool
+    that belongs to FastAPI's main loop).
+    """
+    import taskiq_app
+    from automations.tasks import dispatch_event
+    try:
+        future = taskiq_app.dispatch(dispatch_event.kiq(
+            event=event, task_id=task["id"], old_status=old_status, new_status=new_status
+        ))
+        future.add_done_callback(
+            lambda f: f.exception() and log.error(
+                "automations: failed to dispatch %s for task %s: %s", event, task["id"], f.exception()
+            )
+        )
+    except Exception:
+        log.exception("automations: failed to dispatch %s for task %s", event, task["id"])
+
 router = APIRouter()
 
 VALID_STATUSES   = ("new", "open", "in_progress", "done")
@@ -345,6 +370,7 @@ def create_task(body: TaskCreate, user=Depends(get_current_user_or_api_key), db:
         notify_task_assigned(db, task_id)
     result = dict(task_row(db, task_id))
     _notify_nodered_async(result, "task.created")
+    _dispatch_automation_event(result, "task_created")
     return result
 
 def _check_can_close(db, task_id: int, row) -> None:
@@ -761,6 +787,9 @@ def update_task(task_id: int, body: TaskUpdate, user=Depends(get_current_user), 
                             change={"kind": "status", "status": updates["status"]})
     result = dict(task_row(db, task_id))
     _notify_nodered_async(result, "task.updated")
+    if "status" in updates and updates["status"] != row["status"]:
+        _dispatch_automation_event(result, "task_status_changed",
+                                    old_status=row["status"], new_status=updates["status"])
     return result
 
 @router.delete("/{task_id}")

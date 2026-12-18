@@ -6,6 +6,7 @@ import TaskModal from "../components/TaskModal";
 import TaskCard from "../components/TaskCard";
 import TrashPanel from "../components/TrashPanel";
 import FieldBuilder from "../components/FieldBuilder";
+import ProjectActionsModal from "./ProjectActionsModal";
 import InlineEdit from "../components/InlineEdit";
 import CommentPopover from "../components/CommentPopover";
 import { SIG, tint, PRIO_COLORS, STATUS_COLORS, prioColor, statusColor } from "../signals";
@@ -65,6 +66,7 @@ export default function ProjectView({
   const [filterAssignee, setFilterAssignee] = useState("");
   const [members, setMembers] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
   // A refused move (e.g. dragging a blocked task to Done) is explained here.
   const [notice, setNotice] = useState("");
@@ -77,6 +79,16 @@ export default function ProjectView({
   const [activeViewId, setActiveViewId] = useState(null);
   const [customFields, setCustomFields] = useState([]);
   const [fieldValues, setFieldValues] = useState({});
+  const buildSubtaskMap = allTasks => {
+    const map = {};
+    allTasks.forEach(t => {
+      if (t.parent_task_id) {
+        if (!map[t.parent_task_id]) map[t.parent_task_id] = [];
+        map[t.parent_task_id].push(t);
+      }
+    });
+    return map;
+  };
   const load = async () => {
     try {
       const [p, parentTasks, allTasks] = await Promise.all([apiFetch(`/projects/${projectId}`), apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`)]);
@@ -103,15 +115,7 @@ export default function ProjectView({
         });
         setDependencies(deps);
       })).catch(() => {});
-      // Build subtask map
-      const map = {};
-      allTasks.forEach(t => {
-        if (t.parent_task_id) {
-          if (!map[t.parent_task_id]) map[t.parent_task_id] = [];
-          map[t.parent_task_id].push(t);
-        }
-      });
-      setSubtaskMap(map);
+      setSubtaskMap(buildSubtaskMap(allTasks));
     } catch {
       navigate({
         name: "dashboard",
@@ -121,6 +125,32 @@ export default function ProjectView({
   };
   useEffect(() => {
     load();
+  }, [projectId]);
+
+  // Keeps the board/list in sync with changes an automation rule makes
+  // elsewhere (set_status/set_priority/create_task/add_comment, ...)
+  // without the user refreshing the page. Unlike load(), a failure here
+  // never navigates away — it's a background tick, not the initial load —
+  // and it skips the per-task dependency fetches (only needed for Gantt
+  // arrows, and not something automations touch), so it stays cheap even
+  // on a project with many tasks.
+  //
+  // This is safe to just overwrite state with: every row (board card, list
+  // row, InlineEdit cell) is keyed by task id, so React reconciles props
+  // onto the same DOM/component instances rather than remounting — no
+  // scroll jump, no dropped drag state. InlineEdit itself only re-syncs
+  // its draft from props while NOT actively being edited (see
+  // InlineEdit.jsx), so a cell the user has open for editing is untouched
+  // even if its server value changes underneath.
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      Promise.all([apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`), apiFetch(`/tasks/field-values/bulk?project_id=${projectId}`)]).then(([parentTasks, allTasks, fv]) => {
+        setTasks(parentTasks);
+        setSubtaskMap(buildSubtaskMap(allTasks));
+        setFieldValues(fv);
+      }).catch(() => {});
+    }, 6000);
+    return () => clearInterval(intervalId);
   }, [projectId]);
   const filteredTasks = tasks.filter(t => {
     if (hideDone && t.status === "done") return false;
@@ -346,6 +376,7 @@ export default function ProjectView({
             <div className="seg">
               {[["board", "board", "Board"], ["list", "list", "List"], ["gantt", "gantt", "Gantt"]].map(([v, icon, label]) => <button key={v} onClick={() => setView(v)} aria-pressed={view === v}><Icon name={icon} size={14} />{tr(label)}</button>)}
             </div>
+          {isOwner && <button className="btn btn-ghost btn-sm" onClick={() => setShowActions(true)} title={tr("Scheduled tasks & overdue alerts")}><Icon name="calendar" size={14} /> {tr("Actions")}</button>}
           <button className="btn btn-ghost btn-sm" onClick={() => navigate({
             name: "project-analytics",
             params: {
@@ -450,7 +481,9 @@ export default function ProjectView({
       setShowNewTask(false);
       setEditTask(null);
     }} />}
-      {showSettings && <ProjectSettingsModal project={project} onClose={() => setShowSettings(false)} onSaved={u => {
+      {showActions && <ProjectActionsModal project={project} members={members} categories={categories} onClose={() => setShowActions(false)} />}
+
+      {showSettings && <ProjectSettingsModal project={project} members={members} onClose={() => setShowSettings(false)} onSaved={u => {
       setProject(p => ({
         ...p,
         ...u
@@ -472,6 +505,7 @@ export default function ProjectView({
 // ── Project settings modal ────────────────────────────────────────────────────
 function ProjectSettingsModal({
   project,
+  members,
   onClose,
   onSaved,
   onDeleted

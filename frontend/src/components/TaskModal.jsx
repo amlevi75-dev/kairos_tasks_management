@@ -214,6 +214,42 @@ export default function TaskModal({
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef(null);
   const pendingFieldsRef = useRef({}); // stores field values before task is created
+  // Last values we know came from the server — used to tell "the user is
+  // mid-edit on this field" apart from "nothing's touched it since we last
+  // synced". Only fields that still match this get overwritten by a
+  // background refresh, so a poll picking up an automation's status/
+  // priority/comment change never clobbers something the user is actively
+  // typing or has already changed locally but not saved yet.
+  const lastSyncedRef = useRef({});
+
+  // Applies a freshly-fetched task to fullTask (always — comments,
+  // subtasks, attachments, deps are read-oriented lists, safe to replace
+  // outright) and to the editable form fields (only where untouched).
+  const mergeServerTask = t => {
+    setFullTask(t);
+    setForm(f => {
+      const serverVals = {
+        title: t.title ?? "",
+        description: t.description ?? "",
+        status: t.status ?? "new",
+        priority: t.priority ?? "medium",
+        assignee_id: t.assignee_id != null ? String(t.assignee_id) : "",
+        requester_id: t.requester_id != null ? String(t.requester_id) : "",
+        request_text: t.request_text ?? "",
+        category_id: t.category_id != null ? String(t.category_id) : "",
+        start_date: t.start_date ?? "",
+        due_date: t.due_date ?? ""
+      };
+      const prevSynced = lastSyncedRef.current;
+      const next = { ...f };
+      for (const k of Object.keys(serverVals)) {
+        const untouchedSinceLastSync = !(k in prevSynced) || f[k] === prevSynced[k];
+        if (untouchedSinceLastSync) next[k] = serverVals[k];
+      }
+      lastSyncedRef.current = serverVals;
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (resolvedProjectId) {
@@ -224,24 +260,23 @@ export default function TaskModal({
     if (isEdit && task.id) {
       apiFetch(`/tasks/${task.id}/dependencies`).then(setDeps).catch(() => {});
       apiFetch(`/tasks/${task.id}/collaborators`).then(setCollaborators).catch(() => {});
-      apiFetch(`/tasks/${task.id}`).then(t => {
-        setFullTask(t);
-        setForm(f => ({
-          ...f,
-          title: t.title ?? f.title,
-          description: t.description ?? f.description,
-          status: t.status ?? f.status,
-          priority: t.priority ?? f.priority,
-          assignee_id: t.assignee_id != null ? String(t.assignee_id) : "",
-          requester_id: t.requester_id != null ? String(t.requester_id) : "",
-          request_text: t.request_text ?? f.request_text,
-          category_id: t.category_id != null ? String(t.category_id) : "",
-          start_date: t.start_date ?? f.start_date,
-          due_date: t.due_date ?? f.due_date
-        }));
-      }).catch(() => {});
+      apiFetch(`/tasks/${task.id}`).then(mergeServerTask).catch(() => {});
     }
   }, [task?.id, resolvedProjectId]);
+
+  // Keeps an already-open task in sync with changes an automation rule (or
+  // anyone else) makes elsewhere — e.g. a set_status/set_priority/
+  // add_comment action — without the user having to refresh the page and
+  // lose whatever they were doing. mergeServerTask's untouched-field check
+  // (above) is what keeps this from overwriting an in-progress edit.
+  useEffect(() => {
+    if (!isEdit || !task?.id) return;
+    const intervalId = setInterval(() => {
+      apiFetch(`/tasks/${task.id}`).then(mergeServerTask).catch(() => {});
+    }, 5000);
+    return () => clearInterval(intervalId);
+  }, [isEdit, task?.id]);
+
   const set = (k, v) => setForm(f => ({
     ...f,
     [k]: v
@@ -250,7 +285,7 @@ export default function TaskModal({
     ...f,
     [k]: v
   }));
-  const reload = () => apiFetch(`/tasks/${task.id}`).then(setFullTask);
+  const reload = () => apiFetch(`/tasks/${task.id}`).then(mergeServerTask).catch(() => {});
   const reloadDeps = () => apiFetch(`/tasks/${task.id}/dependencies`).then(setDeps).catch(() => {});
   const reloadCollaborators = () => apiFetch(`/tasks/${task.id}/collaborators`).then(setCollaborators).catch(() => {});
   const save = async () => {

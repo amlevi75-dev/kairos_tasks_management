@@ -86,6 +86,12 @@ def init_db():
     migrate_v1_*.py scripts that accumulated on top of it — this is the
     schema as it stands today, not a replay of its SQLite history. See
     migrate_to_postgres.py for moving existing data into this schema.
+
+    task_templates / project_overdue_rules / task_overdue_escalations were
+    added alongside the task-templates and project-actions features — folded
+    in here (rather than left as standalone schema.sql files someone has to
+    remember to run) so a brand-new environment gets them automatically,
+    same as every other table.
     """
     conn = _pool.getconn()
     try:
@@ -245,6 +251,174 @@ def init_db():
 
         -- UI / email language per user ('en' or 'he')
         ALTER TABLE users ADD COLUMN IF NOT EXISTS language TEXT DEFAULT 'en';
+
+        -- Task templates: project-level recurring task definitions that
+        -- auto-create a task on a schedule (see task_templates/).
+        CREATE TABLE IF NOT EXISTS task_templates (
+            id                   SERIAL PRIMARY KEY,
+            project_id           INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name                 TEXT NOT NULL,
+            title_template       TEXT NOT NULL,
+            description          TEXT,
+            default_assignee_id  INTEGER REFERENCES users(id),
+            default_priority     TEXT,
+            default_category_id  INTEGER REFERENCES project_categories(id) ON DELETE SET NULL,
+            due_offset_days      INTEGER,
+            schedule_type        TEXT NOT NULL CHECK (schedule_type IN ('daily', 'weekly', 'monthly')),
+            time_of_day          TIME NOT NULL,
+            days_of_week         INTEGER[],
+            day_of_month         INTEGER,
+            enabled              BOOLEAN NOT NULL DEFAULT true,
+            next_run_at          TIMESTAMP NOT NULL,
+            last_created_at      TIMESTAMP,
+            last_created_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+            created_by           INTEGER NOT NULL REFERENCES users(id),
+            created_at           TIMESTAMP NOT NULL DEFAULT now(),
+            updated_at           TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_task_templates_next_run ON task_templates (next_run_at) WHERE enabled;
+        CREATE INDEX IF NOT EXISTS idx_task_templates_project  ON task_templates (project_id);
+
+        -- Project actions: per-project "overdue" rule (email + priority
+        -- escalation), plus a dedupe table so it fires once per task
+        -- (see project_actions/).
+        CREATE TABLE IF NOT EXISTS project_overdue_rules (
+            project_id        INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+            enabled           BOOLEAN NOT NULL DEFAULT false,
+            notify_assignee   BOOLEAN NOT NULL DEFAULT true,
+            escalate_priority TEXT,
+            updated_at        TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS task_overdue_escalations (
+            task_id      INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+            escalated_at TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        -- Automation rule engine: trigger/condition/action rules on task
+        -- events (see automations/).
+        CREATE TABLE IF NOT EXISTS automation_rules (
+            id             SERIAL PRIMARY KEY,
+            name           TEXT NOT NULL,
+            project_id     INTEGER REFERENCES projects(id) ON DELETE CASCADE,  -- NULL = applies to all projects
+            trigger_event  TEXT NOT NULL CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue')),
+            conditions     JSONB NOT NULL DEFAULT '{"op":"AND","conditions":[]}'::jsonb,
+            enabled        BOOLEAN NOT NULL DEFAULT true,
+            dry_run        BOOLEAN NOT NULL DEFAULT false,
+            priority       INTEGER NOT NULL DEFAULT 100,
+            created_by     INTEGER NOT NULL REFERENCES users(id),
+            created_at     TIMESTAMP NOT NULL DEFAULT now(),
+            updated_at     TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS automation_actions (
+            id          SERIAL PRIMARY KEY,
+            rule_id     INTEGER NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+            position    INTEGER NOT NULL DEFAULT 0,
+            action_type TEXT NOT NULL CHECK (action_type IN ('create_task','send_email','add_comment','set_priority','set_status','post_logbook_event','call_webhook')),
+            config      JSONB NOT NULL DEFAULT '{}'::jsonb
+        );
+
+        CREATE TABLE IF NOT EXISTS automation_runs (
+            id              SERIAL PRIMARY KEY,
+            rule_id         INTEGER NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+            task_id         INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+            trigger_event   TEXT NOT NULL,
+            matched         BOOLEAN NOT NULL DEFAULT false,
+            status          TEXT NOT NULL DEFAULT 'running',
+            action_results  JSONB,
+            error           TEXT,
+            started_at      TIMESTAMP NOT NULL DEFAULT now(),
+            finished_at     TIMESTAMP
+        );
+
+        -- Dedupe for the task_overdue trigger: fires at most once per
+        -- (rule, task) pair instead of every tick for as long as it's overdue.
+        CREATE TABLE IF NOT EXISTS automation_overdue_fired (
+            rule_id   INTEGER NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+            task_id   INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            fired_at  TIMESTAMP NOT NULL DEFAULT now(),
+            PRIMARY KEY (rule_id, task_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_automation_rules_trigger ON automation_rules (trigger_event) WHERE enabled;
+        CREATE INDEX IF NOT EXISTS idx_automation_runs_rule     ON automation_runs (rule_id, started_at DESC);
+
+        -- Configured instances of the 3rd-party Logbook integration API
+        -- (see integrations/client.py). One row per logbook/key pair —
+        -- several can exist if different automation rules push to
+        -- different logbooks.
+        CREATE TABLE IF NOT EXISTS logbook_integrations (
+            id                 SERIAL PRIMARY KEY,
+            name               TEXT NOT NULL UNIQUE,  -- stable slug, must match the Logbook-side config.yaml integration name
+            display_name       TEXT NOT NULL,
+            base_url           TEXT NOT NULL,
+            api_key            TEXT NOT NULL,
+            logbook_id         TEXT NOT NULL,          -- UUID string on the Logbook side
+            default_event_type TEXT,
+            default_severity   TEXT CHECK (default_severity IS NULL OR default_severity IN ('low','medium','high','critical')),
+            -- Translates Kairos's own priority terms into this logbook's
+            -- terminology for {{task.mapped_priority}} and for the severity
+            -- sent on a push, e.g. {"critical": "urgent", "high": "high",
+            -- "medium": "normal", "low": "low"}. Keys/values are free text —
+            -- not constrained to Kairos's own priority set, since the whole
+            -- point is translating INTO whatever the other system expects.
+            priority_map       JSONB NOT NULL DEFAULT '{}'::jsonb,
+            enabled            BOOLEAN NOT NULL DEFAULT true,
+            created_at         TIMESTAMP NOT NULL DEFAULT now(),
+            updated_at         TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        -- Configured instances of a generic outbound webhook (the
+        -- call_webhook automation action). Unlike the ad hoc per-rule
+        -- url/headers/body this replaces, the connection (url, method,
+        -- headers) and the JSON body shape both live here, built from
+        -- structured rows in the admin UI rather than typed JSON — a rule
+        -- just picks which webhook integration to fire.
+        CREATE TABLE IF NOT EXISTS webhook_integrations (
+            id                 SERIAL PRIMARY KEY,
+            name               TEXT NOT NULL UNIQUE,
+            display_name       TEXT NOT NULL,
+            url                TEXT NOT NULL,
+            method             TEXT NOT NULL DEFAULT 'POST' CHECK (method IN ('GET','POST','PUT','PATCH')),
+            -- {"X-API-Key": "...", ...} — built from key/value rows in the
+            -- admin UI, Content-Type: application/json is always added
+            -- automatically unless a row here overrides it.
+            headers            JSONB NOT NULL DEFAULT '{}'::jsonb,
+            -- Shape of the JSON body to send, as an ordered list of
+            -- {"key": "...", "value_template": "..."} rows — each
+            -- value_template is run through render_template() per task, then
+            -- the whole thing is assembled into one dict and json.dumps()'d.
+            -- This is what lets the admin page avoid ever asking anyone to
+            -- type raw JSON: the shape is built from rows, the JSON itself
+            -- is only ever produced by the backend.
+            body_fields        JSONB NOT NULL DEFAULT '[]'::jsonb,
+            -- Same translation purpose as logbook_integrations.priority_map
+            -- — exposed to body field templates via {{task.mapped_priority}}.
+            priority_map       JSONB NOT NULL DEFAULT '{}'::jsonb,
+            enabled            BOOLEAN NOT NULL DEFAULT true,
+            created_at         TIMESTAMP NOT NULL DEFAULT now(),
+            updated_at         TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        -- Migration: an already-deployed logbook_integrations table (created
+        -- before priority_map existed) needs the column added explicitly —
+        -- CREATE TABLE IF NOT EXISTS above only applies to a table that
+        -- doesn't exist yet. The DEFAULT backfills existing rows to '{}'.
+        ALTER TABLE logbook_integrations ADD COLUMN IF NOT EXISTS priority_map JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+        -- Migration: automation_actions.action_type's CHECK constraint was
+        -- defined before post_logbook_event/call_webhook existed. CREATE
+        -- TABLE IF NOT EXISTS only applies to a table that doesn't exist
+        -- yet, so an already-deployed environment keeps its old, narrower
+        -- constraint forever unless it's explicitly updated here. Safe to
+        -- run every startup: DROP ... IF EXISTS is a no-op once this has
+        -- already run once. Postgres' default name for an inline CHECK on
+        -- a column is "<table>_<column>_check" — that's what's targeted.
+        ALTER TABLE automation_actions DROP CONSTRAINT IF EXISTS automation_actions_action_type_check;
+        ALTER TABLE automation_actions ADD CONSTRAINT automation_actions_action_type_check
+            CHECK (action_type IN ('create_task','send_email','add_comment','set_priority','set_status','post_logbook_event','call_webhook'));
         """)
         conn.commit()
     finally:

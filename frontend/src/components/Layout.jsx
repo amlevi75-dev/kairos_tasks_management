@@ -49,6 +49,11 @@ export default function Layout({ children, navigate, currentPage, currentParams 
   const unread  = notifications.filter(n => !n.read).length;
   const isAdmin = !!user?.is_admin;
   const isDark  = theme === "dark";
+  // Automations is also open to anyone who owns at least one project (not
+  // just system admins) — scoped server-side to just their own project(s);
+  // System Users and Integrations stay strictly admin-only.
+  const isProjectOwnerAnywhere = projects.some(p => p.role === "owner");
+  const showAutomationsLink = isAdmin || isProjectOwnerAnywhere;
 
   const logout = async () => {
     await apiFetch("/auth/logout", { method:"POST" });
@@ -107,11 +112,17 @@ export default function Layout({ children, navigate, currentPage, currentParams 
             active={currentPage==="mytasks"}
             onClick={()=>navigate({name:"mytasks",params:{}})} />
 
-          {isAdmin && <>
+          {(isAdmin || showAutomationsLink) && <>
             <SectionLabel>{tr("Administration")}</SectionLabel>
-            <NavItem label={tr("System Users")} icon="users"
+            {isAdmin && <NavItem label={tr("System Users")} icon="users"
               active={currentPage==="admin-users"}
-              onClick={()=>navigate({name:"admin-users",params:{}})} />
+              onClick={()=>navigate({name:"admin-users",params:{}})} />}
+            {showAutomationsLink && <NavItem label={tr("Automations")} icon="settings"
+              active={currentPage==="automations"}
+              onClick={()=>navigate({name:"automations",params:{}})} />}
+            {isAdmin && <NavItem label={tr("Integrations")} icon="link"
+              active={currentPage==="integrations"}
+              onClick={()=>navigate({name:"integrations",params:{}})} />}
           </>}
 
           <SectionLabel>{tr("Projects")}</SectionLabel>

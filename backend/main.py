@@ -16,9 +16,17 @@ logging.basicConfig(
     force=True,
 )
 
+import asyncio
+
 from database import init_db
 from routes import auth, projects, tasks, users, fields, analytics, categories, sso, views
+from task_templates.routes import router as task_templates_router
+from project_actions.routes import router as project_actions_router
+from automations.routes import router as automations_router
+from integrations.routes import router as logbook_integrations_router
+from integrations.routes import webhook_router as webhook_integrations_router
 from config import settings
+import taskiq_app
 
 
 class UTF8JSONResponse(JSONResponse):
@@ -37,9 +45,27 @@ class UTF8JSONResponse(JSONResponse):
 async def lifespan(app: FastAPI):
     # Startup
     init_db()
+    # NOTE: task templates / overdue alerts / automation rules used to be
+    # scheduled here via APScheduler (in-process). That's now handled by
+    # Taskiq instead — a separate `taskiq scheduler taskiq_app:scheduler`
+    # process fires the periodic ticks, and a separate `taskiq worker
+    # taskiq_app:broker` process executes them. Neither is started by this
+    # app; see INSTALL docs for running them as their own services.
+    #
+    # This process (FastAPI) still touches the broker directly though — it
+    # PUBLISHES tasks (dispatch_event.kiq(...) from the task_created /
+    # task_status_changed route hooks), even though it never consumes any.
+    # Publishing needs broker.startup() to have run, same as the worker/
+    # scheduler CLIs do automatically for themselves — nothing did that for
+    # this process until now. taskiq_app.main_loop records which event loop
+    # that startup happened on, since a background thread spinning up its
+    # own loop can't reuse this one's asyncpg connection pool.
+    await taskiq_app.broker.startup()
+    taskiq_app.main_loop = asyncio.get_running_loop()
     yield
     # Shutdown: release pooled Postgres connections cleanly rather than
     # letting the process exit out from under them.
+    await taskiq_app.broker.shutdown()
     from database import _pool
     _pool.closeall()
 
@@ -59,15 +85,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(auth.router,        prefix="/api/auth",     tags=["auth"])
-app.include_router(sso.router,         prefix="/api/auth",     tags=["sso"])
-app.include_router(views.router,       prefix="/api/projects",  tags=["views"])
-app.include_router(projects.router,    prefix="/api/projects", tags=["projects"])
-app.include_router(tasks.router,       prefix="/api/tasks",    tags=["tasks"])
-app.include_router(users.router,       prefix="/api/users",    tags=["users"])
-app.include_router(fields.router,      prefix="/api/projects", tags=["fields"])
-app.include_router(analytics.router,   prefix="/api/projects", tags=["analytics"])
-app.include_router(categories.router,  prefix="/api/projects", tags=["categories"])
+app.include_router(auth.router,              prefix="/api/auth",     tags=["auth"])
+app.include_router(sso.router,               prefix="/api/auth",     tags=["sso"])
+app.include_router(views.router,             prefix="/api/projects", tags=["views"])
+app.include_router(projects.router,          prefix="/api/projects", tags=["projects"])
+app.include_router(tasks.router,             prefix="/api/tasks",    tags=["tasks"])
+app.include_router(users.router,             prefix="/api/users",    tags=["users"])
+app.include_router(fields.router,            prefix="/api/projects", tags=["fields"])
+app.include_router(analytics.router,         prefix="/api/projects", tags=["analytics"])
+app.include_router(categories.router,        prefix="/api/projects", tags=["categories"])
+app.include_router(task_templates_router,    prefix="/api",          tags=["task-templates"])
+app.include_router(project_actions_router,   prefix="/api",          tags=["project-actions"])
+app.include_router(automations_router,       prefix="/api",          tags=["automations"])
+app.include_router(logbook_integrations_router, prefix="/api",       tags=["logbook-integrations"])
+app.include_router(webhook_integrations_router, prefix="/api",       tags=["webhook-integrations"])
 
 
 # ── Public endpoints (no auth) ─────────────────────────────────────────────────
@@ -107,4 +138,4 @@ else:
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)
