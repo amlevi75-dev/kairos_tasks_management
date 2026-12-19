@@ -21,6 +21,13 @@ class Settings:
         self.AD_BASE_DN     = data["ad"]["base_dn"]
         self.AD_BIND_USER   = data["ad"]["bind_user"]
         self.AD_BIND_PASS   = data["ad"]["bind_pass"]
+        # Optional overrides for a non-AD directory (e.g. a lab OpenLDAP
+        # box) — each defaults to exactly the AD-only behavior that was
+        # hardcoded before, so a config.yaml that doesn't set these (every
+        # production deployment) is unaffected.
+        self.AD_LOGIN_ATTR        = data["ad"].get("login_attr", "sAMAccountName")
+        self.AD_BIND_DN_TEMPLATE  = data["ad"].get("bind_dn_template", None)
+        self.AD_DISPLAY_NAME_ATTR = data["ad"].get("display_name_attr", "displayName")
 
         # .get("email", {}) rather than data["email"]: a missing or
         # partially edited email: block must not crash the whole app at
@@ -72,10 +79,18 @@ class Settings:
         self.DB_USER     = db.get("user", "kairos")
         self.DB_PASSWORD = db.get("password", "")
         self.DB_SSLMODE  = db.get("sslmode", "prefer")
-        # Connection pool size — see database.py. Modest defaults; raise
-        # DB_POOL_MAX if you see "connection pool exhausted" under load.
+        # Connection pool size — see database.py. psycopg2's
+        # ThreadedConnectionPool does NOT queue callers when exhausted; it
+        # raises PoolError("connection pool exhausted") immediately. The
+        # board/list live-sync poll (ProjectView.jsx, every ~6s) and the
+        # task-detail poll (TaskModal.jsx, every ~5s) each hold a connection
+        # for their query's duration, so with several people viewing Kairos
+        # at once the realistic concurrent-connection count is meaningfully
+        # higher than before polling existed. 20 is a safer floor than the
+        # old default of 10; raise pool_max further if you still see
+        # "connection pool exhausted" under load.
         self.DB_POOL_MIN = db.get("pool_min", 2)
-        self.DB_POOL_MAX = db.get("pool_max", 10)
+        self.DB_POOL_MAX = db.get("pool_max", 20)
 
         # Node-RED integration (evaluation). Off by default — task
         # create/update should never depend on Node-RED being reachable,

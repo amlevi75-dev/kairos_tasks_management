@@ -640,6 +640,40 @@ def remove_collaborator(task_id: int, collab_user_id: int, user=Depends(get_curr
     return {"ok": True}
 
 
+@router.get("/dependencies/bulk")
+def bulk_dependencies(
+    project_id: int,
+    user=Depends(get_current_user),
+    db: DbConn = Depends(get_db),
+):
+    """
+    Every dependency edge for a project's tasks, in one call.
+
+    GanttView previously got this by calling GET /{task_id}/dependencies
+    once per task (ProjectView.jsx's load()) — one HTTP round trip and one
+    DB connection checkout per task, every time a project's Gantt data
+    loaded. This is the bulk equivalent of bulk_field_values above: same
+    project-access check, one query, returns the flat edge list
+    ProjectView already builds client-side from the per-task responses.
+    """
+    check_project_access(db, project_id, user["user_id"])
+    rows = db.execute("""
+        SELECT d.task_id, d.depends_on_id, d.dep_type
+        FROM task_dependencies d
+        JOIN tasks t ON t.id = d.task_id
+        JOIN tasks o ON o.id = d.depends_on_id
+        WHERE t.project_id = %s AND t.deleted_at IS NULL AND o.deleted_at IS NULL
+    """, (project_id,)).fetchall()
+    return [
+        {
+            "task_id": r["task_id"],
+            "depends_on_id": r["depends_on_id"],
+            "dep_type": r["dep_type"] or "finish_to_start",
+        }
+        for r in rows
+    ]
+
+
 @router.get("/{task_id}/dependencies")
 def get_dependencies(task_id: int, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
     row = task_row(db, task_id)

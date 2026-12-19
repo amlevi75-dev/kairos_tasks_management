@@ -17,6 +17,7 @@ logging.basicConfig(
 )
 
 import asyncio
+import anyio
 
 from database import init_db
 from routes import auth, projects, tasks, users, fields, analytics, categories, sso, views
@@ -45,6 +46,14 @@ class UTF8JSONResponse(JSONResponse):
 async def lifespan(app: FastAPI):
     # Startup
     init_db()
+    # Every non-async route/dependency (most of this app) runs via
+    # Starlette's run_in_threadpool, which shares ONE pool of threads across
+    # the whole process — AnyIO's default is only 40. That was fine before
+    # the board/list and task-detail views started polling in the
+    # background (ProjectView.jsx / TaskModal.jsx), but each open tab now
+    # holds threadpool slots more often, so raise the ceiling rather than
+    # risk requests queuing behind a saturated pool.
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 100
     # NOTE: task templates / overdue alerts / automation rules used to be
     # scheduled here via APScheduler (in-process). That's now handled by
     # Taskiq instead — a separate `taskiq scheduler taskiq_app:scheduler`
