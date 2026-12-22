@@ -53,7 +53,7 @@ export default function MyTasks({
         flexDirection: "column",
         gap: 8
       }}>
-            {ptasks.map(t => <TaskCard key={t.id} task={t} onClick={() => setEditTask(t)} />)}
+            {ptasks.map(t => <TaskCard key={t.id} task={t} onEdit={setEditTask} />)}
           </div>
         </div>)}
 

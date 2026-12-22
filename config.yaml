@@ -18,12 +18,12 @@ branding:
   logo_svg:      "/kairos-icon.svg"
 
 ad:
-  enabled:   false
-  server:    "ldap://your-dc.company.local"
-  domain:    "company.local"
-  base_dn:   "DC=company,DC=local"
-  bind_user: "svc_kairos@company.local"
-  bind_pass: "your-service-account-password"
+  enabled:   true
+  server:    "ldap://10.77.77.10:389"
+  domain:    "lab.local"
+  base_dn:   "DC=lab,DC=local"
+  bind_user: "cn=bind user,ou=people,dc=lab,dc=local"
+  bind_pass: "123456"
 
 email:
   smtp_host:             "mail.company.local"

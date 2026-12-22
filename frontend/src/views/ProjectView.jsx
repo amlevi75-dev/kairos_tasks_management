@@ -1,5 +1,5 @@
 import { tr, trVal } from "../i18n";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import GanttView from "../components/GanttView";
 import { apiFetch, useAuth, fmtDate, isRTL, notifyProjectsChanged } from "../App";
 import TaskModal from "../components/TaskModal";
@@ -9,6 +9,7 @@ import FieldBuilder from "../components/FieldBuilder";
 import ProjectActionsModal from "./ProjectActionsModal";
 import InlineEdit from "../components/InlineEdit";
 import CommentPopover from "../components/CommentPopover";
+import AttachmentPopover from "../components/AttachmentPopover";
 import { SIG, tint, PRIO_COLORS, STATUS_COLORS, prioColor, statusColor } from "../signals";
 import DateInput from "../components/DateInput";
 import Icon from "../components/Icon";
@@ -89,33 +90,59 @@ export default function ProjectView({
     });
     return map;
   };
+  // Tracks the last flat (parent+subtask) task list fetched from the
+  // server, keyed by id, so the poll can tell "actually changed" from
+  // "freshly deserialized but identical" and reuse the old object
+  // reference for the latter. Plain overwrite (setTasks(freshArray))
+  // gives every task a new object identity on every tick even when
+  // nothing changed, which means React.memo on TaskCard/list rows can't
+  // skip re-rendering them — identity looks different even though the
+  // values aren't. This also needs to survive across renders, hence a ref
+  // rather than state.
+  const prevAllTasksRef = useRef({});
+  const shallowEqualTask = (a, b) => {
+    const keys = Object.keys(a).length >= Object.keys(b).length ? Object.keys(a) : Object.keys(b);
+    for (const k of keys) {
+      if (a[k] !== b[k]) return false;
+    }
+    return true;
+  };
+  // Reuses the previous object for any task whose fields are unchanged
+  // since the last fetch, so a memoized row only re-renders when its own
+  // data actually changed — not just because the array around it was
+  // replaced. Also updates prevAllTasksRef for the next call.
+  const reconcileTasks = allTasks => {
+    const prevById = prevAllTasksRef.current;
+    const nextById = {};
+    const merged = allTasks.map(t => {
+      const prev = prevById[t.id];
+      const kept = prev && shallowEqualTask(prev, t) ? prev : t;
+      nextById[t.id] = kept;
+      return kept;
+    });
+    prevAllTasksRef.current = nextById;
+    return merged;
+  };
   const load = async () => {
     try {
       const [p, parentTasks, allTasks] = await Promise.all([apiFetch(`/projects/${projectId}`), apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`)]);
       setProject(p);
       setMembers(p.members || []);
-      setTasks(parentTasks);
+      const mergedAll = reconcileTasks(allTasks);
+      const mergedById = {};
+      mergedAll.forEach(t => { mergedById[t.id] = t; });
+      setTasks(parentTasks.map(t => mergedById[t.id] || t));
       apiFetch(`/projects/${projectId}/categories`).then(setCategories).catch(() => {});
       apiFetch(`/projects/${projectId}/views`).then(setSavedViews).catch(() => {});
       // Custom field definitions + every value in one bulk call (not per row)
       apiFetch(`/projects/${projectId}/fields`).then(setCustomFields).catch(() => {});
       apiFetch(`/tasks/field-values/bulk?project_id=${projectId}`).then(setFieldValues).catch(() => {});
-      // Load task dependencies for Gantt arrows
-      apiFetch(`/tasks?project_id=${projectId}&parent_only=false`).then(allTasks => Promise.all(allTasks.map(t => apiFetch(`/tasks/${t.id}/dependencies`).catch(() => ({
-        blockers: [],
-        blocking: []
-      })))).then(results => {
-        const deps = [];
-        results.forEach((r, i) => {
-          r.blockers.forEach(d => deps.push({
-            task_id: allTasks[i].id,
-            depends_on_id: d.id,
-            dep_type: d.dep_type || "finish_to_start"
-          }));
-        });
-        setDependencies(deps);
-      })).catch(() => {});
-      setSubtaskMap(buildSubtaskMap(allTasks));
+      // Dependencies for Gantt arrows — one bulk call (backend:
+      // GET /tasks/dependencies/bulk) instead of the old per-task
+      // GET /tasks/{id}/dependencies fan-out, which was one HTTP round
+      // trip and one DB connection checkout per task on every load.
+      apiFetch(`/tasks/dependencies/bulk?project_id=${projectId}`).then(setDependencies).catch(() => {});
+      setSubtaskMap(buildSubtaskMap(mergedAll));
     } catch {
       navigate({
         name: "dashboard",
@@ -131,9 +158,9 @@ export default function ProjectView({
   // elsewhere (set_status/set_priority/create_task/add_comment, ...)
   // without the user refreshing the page. Unlike load(), a failure here
   // never navigates away — it's a background tick, not the initial load —
-  // and it skips the per-task dependency fetches (only needed for Gantt
-  // arrows, and not something automations touch), so it stays cheap even
-  // on a project with many tasks.
+  // and it skips the dependency fetch (only needed for Gantt arrows, and
+  // not something automations touch), so it stays cheap even on a project
+  // with many tasks.
   //
   // This is safe to just overwrite state with: every row (board card, list
   // row, InlineEdit cell) is keyed by task id, so React reconciles props
@@ -141,15 +168,23 @@ export default function ProjectView({
   // scroll jump, no dropped drag state. InlineEdit itself only re-syncs
   // its draft from props while NOT actively being edited (see
   // InlineEdit.jsx), so a cell the user has open for editing is untouched
-  // even if its server value changes underneath.
+  // even if its server value changes underneath. reconcileTasks() on top
+  // of that means a task with no actual change keeps its old object
+  // reference too, so TaskCard/list rows wrapped in React.memo skip
+  // re-rendering it entirely instead of redrawing the whole board/list
+  // every tick. The interval is jittered (±500ms) rather than a fixed
+  // 6000ms so tabs opened around the same time don't poll in lockstep.
   useEffect(() => {
     const intervalId = setInterval(() => {
       Promise.all([apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`), apiFetch(`/tasks/field-values/bulk?project_id=${projectId}`)]).then(([parentTasks, allTasks, fv]) => {
-        setTasks(parentTasks);
-        setSubtaskMap(buildSubtaskMap(allTasks));
+        const mergedAll = reconcileTasks(allTasks);
+        const mergedById = {};
+        mergedAll.forEach(t => { mergedById[t.id] = t; });
+        setTasks(parentTasks.map(t => mergedById[t.id] || t));
+        setSubtaskMap(buildSubtaskMap(mergedAll));
         setFieldValues(fv);
       }).catch(() => {});
-    }, 6000);
+    }, 6000 + Math.floor(Math.random() * 1000) - 500);
     return () => clearInterval(intervalId);
   }, [projectId]);
   const filteredTasks = tasks.filter(t => {
@@ -866,11 +901,11 @@ function BoardView({
               setDragging(null);
               setOverCol(null);
             }} className={`lane-drag${canDrag ? "" : " is-locked"}${dragging?.taskId === t.id ? " is-dragging" : ""}`}>
-                  <TaskCard task={t} onClick={() => onEdit(t)} />
+                  <TaskCard task={t} onEdit={onEdit} />
                 </div>
                 {/* Subtasks — indented, not draggable */}
                 {(subtaskMap[t.id] || []).map(sub => <div key={sub.id} className="lane-sub">
-                    <SubtaskRow task={sub} onClick={() => onEdit(sub)} />
+                    <SubtaskRow task={sub} onEdit={onEdit} />
                   </div>)}
               </div>)}
             {list.length === 0 && <div className="lane-empty">
@@ -883,14 +918,17 @@ function BoardView({
 }
 
 // ── Subtask row (compact card) ─────────────────────────────────────────────────
-function SubtaskRow({
+// Memoized for the same reason as TaskCard above: `onEdit` is a stable
+// setState reference, so a subtask whose fields are unchanged (same object
+// reference, thanks to reconcileTasks()) skips re-rendering on each poll.
+const SubtaskRow = memo(function SubtaskRow({
   task,
-  onClick
+  onEdit
 }) {
   const pc = prioColor(task.priority);
   const sc = statusColor(task.status);
   const done = task.status === "done";
-  return <button type="button" onClick={onClick} className={`subtask-slip${done ? " is-done" : ""}`} style={{
+  return <button type="button" onClick={() => onEdit(task)} className={`subtask-slip${done ? " is-done" : ""}`} style={{
     "--prio": pc
   }}>
       <Icon name="corner-right" size={12} className="subtask-slip-mark" />
@@ -902,7 +940,7 @@ function SubtaskRow({
       "--c": `hsl(${task.assignee_id * 67 % 360},50%,38%)`
     }}>{task.assignee_name[0]}</span>}
     </button>;
-}
+});
 
 // ── List view — grouped by status, subtasks indented, cells editable ─────────
 //
@@ -1013,6 +1051,10 @@ function ListView({
     key: "comments",
     label: tr("Comments"),
     width: "124px"
+  }, {
+    key: "files",
+    label: tr("Files"),
+    width: "88px"
   }, {
     key: "created",
     label: tr("Created by"),
@@ -1280,6 +1322,7 @@ function ListRow({
                 {t.category_name}
               </span> : <span className="cell-quiet">–</span>} />,
     comments: <CommentPopover taskId={t.id} taskTitle={t.title} count={t.comment_count || 0} members={members} canComment={canEdit} onPosted={onCommentPosted} />,
+    files: <AttachmentPopover taskId={t.id} count={t.attachment_count || 0} canEdit={canEdit} onCountChanged={(id, n) => onTaskChanged?.(id, { attachment_count: n })} />,
     created: <div className="cell-by">
         <div>{t.reporter_name || "–"}</div>
         <div className="num">{fmtDate(t.created_at)}</div>

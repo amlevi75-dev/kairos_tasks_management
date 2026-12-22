@@ -1,4 +1,5 @@
 import { tr, trVal } from "../i18n";
+import { memo } from "react";
 import { fmtDate } from "../App";
 import Icon from "./Icon";
 import { statusColor, prioColor, tint } from "../signals";
@@ -8,9 +9,17 @@ function isOverdue(due_date, status) {
   if (!due_date || status === "done") return false;
   return new Date(due_date) < new Date(new Date().toDateString());
 }
-export default function TaskCard({
+// Memoized: BoardView re-renders on every live-sync poll tick (every ~6s),
+// but ProjectView's reconcileTasks() keeps the same `task` object reference
+// for any task whose fields haven't actually changed since the last poll.
+// Combined with that, memo() here means an unchanged card skips
+// re-rendering entirely instead of redrawing the whole board every tick.
+// Passing `onEdit` (a stable setState reference from ProjectView) rather
+// than a freshly-bound `onClick` arrow is what makes this actually work —
+// see the call site in BoardView.
+function TaskCard({
   task,
-  onClick
+  onEdit
 }) {
   const pc = prioColor(task.priority);
   const sc = statusColor(task.status);
@@ -21,7 +30,7 @@ export default function TaskCard({
   // the inline-start edge, so it mirrors in RTL.
   const statusLabel = trVal("status", task.status, STATUS_LABEL[task.status] || task.status);
   const prioLabel = trVal("prio", task.priority, PRIO_LABEL[task.priority] || task.priority);
-  return <button type="button" onClick={onClick} className={`task-card${overdue ? " is-overdue" : ""}`} style={{
+  return <button type="button" onClick={() => onEdit(task)} className={`task-card${overdue ? " is-overdue" : ""}`} style={{
     "--prio": pc
   }}>
       <span className="task-card-title">
@@ -61,3 +70,4 @@ export default function TaskCard({
         </span>}
     </button>;
 }
+export default memo(TaskCard);

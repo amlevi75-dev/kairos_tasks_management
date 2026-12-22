@@ -111,6 +111,9 @@ export default function Layout({ children, navigate, currentPage, currentParams 
           <NavItem label={tr("My Tasks")} icon="list-check"
             active={currentPage==="mytasks"}
             onClick={()=>navigate({name:"mytasks",params:{}})} />
+          {isProjectOwnerAnywhere && <NavItem label={tr("Cross-project")} icon="chart"
+            active={currentPage==="cross-dashboard"}
+            onClick={()=>navigate({name:"cross-dashboard",params:{}})} />}
 
           {(isAdmin || showAutomationsLink) && <>
             <SectionLabel>{tr("Administration")}</SectionLabel>

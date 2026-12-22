@@ -416,6 +416,50 @@ def init_db():
         -- run every startup: DROP ... IF EXISTS is a no-op once this has
         -- already run once. Postgres' default name for an inline CHECK on
         -- a column is "<table>_<column>_check" — that's what's targeted.
+        -- When a task was finished. Kept by a trigger rather than by the routes
+        -- because status is written from several places (task form, inline
+        -- edit, drag and drop, automation rules in the Taskiq worker).
+        ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP;
+
+        CREATE OR REPLACE FUNCTION kairos_set_completed_at() RETURNS trigger AS $$
+        BEGIN
+            IF NEW.status <> 'done' THEN
+                NEW.completed_at := NULL;
+            ELSIF TG_OP = 'INSERT' THEN
+                NEW.completed_at := COALESCE(NEW.completed_at, now());
+            ELSIF OLD.status IS DISTINCT FROM 'done' THEN
+                NEW.completed_at := now();
+            END IF;
+            RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS trg_tasks_completed_at ON tasks;
+        CREATE TRIGGER trg_tasks_completed_at
+            BEFORE INSERT OR UPDATE OF status ON tasks
+            FOR EACH ROW EXECUTE FUNCTION kairos_set_completed_at();
+
+        -- Tasks finished before this column existed: the real date was never
+        -- recorded, so their last update is the closest estimate. Only ever
+        -- touches rows once, since the trigger fills the column from here on.
+        UPDATE tasks SET completed_at = COALESCE(updated_at, created_at, now())
+        WHERE status = 'done' AND completed_at IS NULL;
+
+        CREATE INDEX IF NOT EXISTS idx_tasks_completed_at   ON tasks(completed_at) WHERE completed_at IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_task_attachments_task ON task_attachments(task_id);
+
+        -- Saved cross-project dashboards, personal to each project owner
+        -- (see dashboards/routes.py).
+        CREATE TABLE IF NOT EXISTS cross_dashboards (
+            id         SERIAL PRIMARY KEY,
+            user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            config     JSONB NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT now(),
+            updated_at TIMESTAMP NOT NULL DEFAULT now(),
+            UNIQUE(user_id, name)
+        );
+
         ALTER TABLE automation_actions DROP CONSTRAINT IF EXISTS automation_actions_action_type_check;
         ALTER TABLE automation_actions ADD CONSTRAINT automation_actions_action_type_check
             CHECK (action_type IN ('create_task','send_email','add_comment','set_priority','set_status','post_logbook_event','call_webhook'));

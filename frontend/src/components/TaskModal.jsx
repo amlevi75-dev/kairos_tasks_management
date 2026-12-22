@@ -271,9 +271,11 @@ export default function TaskModal({
   // (above) is what keeps this from overwriting an in-progress edit.
   useEffect(() => {
     if (!isEdit || !task?.id) return;
+    // Jittered (±500ms) rather than a fixed 5000ms so modals opened around
+    // the same time don't all poll in lockstep against the backend.
     const intervalId = setInterval(() => {
       apiFetch(`/tasks/${task.id}`).then(mergeServerTask).catch(() => {});
-    }, 5000);
+    }, 5000 + Math.floor(Math.random() * 1000) - 500);
     return () => clearInterval(intervalId);
   }, [isEdit, task?.id]);
 

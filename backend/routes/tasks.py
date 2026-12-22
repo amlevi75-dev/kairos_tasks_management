@@ -301,7 +301,8 @@ def list_tasks(
                (SELECT COUNT(*) FROM tasks s WHERE s.parent_task_id=t.id AND s.deleted_at IS NULL) as subtask_count,
                (SELECT COUNT(*) FROM tasks s WHERE s.parent_task_id=t.id AND s.status='done' AND s.deleted_at IS NULL) as subtask_done,
                cat.name as category_name, cat.color as category_color,
-               (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id=t.id) as comment_count
+               (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id=t.id) as comment_count,
+               (SELECT COUNT(*) FROM task_attachments ta WHERE ta.task_id=t.id) as attachment_count
         FROM tasks t
         JOIN  projects p    ON p.id  = t.project_id
         JOIN  project_members pm ON pm.project_id = p.id AND pm.user_id = %s
@@ -515,6 +516,22 @@ def add_comment(task_id: int, body: CommentCreate, user=Depends(get_current_user
 
 # ── Attachment upload ─────────────────────────────────────────────────────────
 
+@router.get("/{task_id}/attachments")
+def list_attachments(task_id: int, user=Depends(get_current_user), db: DbConn = Depends(get_db)):
+    """Just the files, for the list view's popover, which does not need the
+    whole task."""
+    row = task_row(db, task_id)
+    if not row: raise HTTPException(status_code=404, detail="Task not found")
+    require_task_access(db, row, user["user_id"])
+    rows = db.execute("""
+        SELECT a.id, a.filename, a.size, a.created_at, u.display_name as uploader
+        FROM task_attachments a
+        LEFT JOIN users u ON u.id = a.uploaded_by
+        WHERE a.task_id=%s ORDER BY a.created_at
+    """, (task_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 @router.post("/{task_id}/attachments")
 async def upload_attachment(
     task_id: int,
@@ -531,7 +548,11 @@ async def upload_attachment(
     if len(data) > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 20 MB)")
 
-    stored_name = f"{task_id}_{uuid.uuid4().hex}_{file.filename}"
+    # The name on disk never includes the client's file name: that could carry
+    # path separators ("..\\") or exceed the filesystem's length limit. The
+    # original name is kept in the database and used for the download.
+    ext = _re.sub(r"[^A-Za-z0-9.]", "", os.path.splitext(file.filename or "")[1])[:16]
+    stored_name = f"{task_id}_{uuid.uuid4().hex}{ext}"
     (UPLOAD_DIR / stored_name).write_bytes(data)
 
     new_row = db.execute(

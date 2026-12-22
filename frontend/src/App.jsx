@@ -8,6 +8,7 @@ import Automations  from "./views/Automations";
 import LogbookIntegrations from "./views/LogbookIntegrations";
 import ProjectUsers   from "./views/ProjectUsers";
 import ProjectAnalytics from "./views/ProjectAnalytics";
+import CrossDashboard from "./views/CrossDashboard";
 import Layout       from "./components/Layout";
 import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n";
 
@@ -15,7 +16,7 @@ import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n"
 // The current screen lives in the URL hash (#/project/12, #/mytasks …) so a
 // refresh, a bookmark or a shared link opens the same screen, and the browser's
 // back/forward buttons move between screens. A hash needs no server routes.
-const PAGES = ["dashboard", "mytasks", "admin-users", "automations", "integrations", "project", "project-users", "project-analytics"];
+const PAGES = ["dashboard", "cross-dashboard", "mytasks", "admin-users", "automations", "integrations", "project", "project-users", "project-analytics"];
 const PROJECT_PAGES = ["project", "project-users", "project-analytics"];
 
 function pageFromHash() {
@@ -245,6 +246,7 @@ export default function App() {
       case "project-users":    return <ProjectUsers    projectId={page.params.projectId} navigate={setPage} />;
       case "project-analytics": return <ProjectAnalytics projectId={page.params.projectId} navigate={setPage} />;
       case "mytasks":       return <MyTasks navigate={setPage} />;
+      case "cross-dashboard": return <CrossDashboard />;
       case "admin-users":   return <AdminUsers />;
       case "automations":   return <Automations />;
       case "integrations":  return <LogbookIntegrations />;
