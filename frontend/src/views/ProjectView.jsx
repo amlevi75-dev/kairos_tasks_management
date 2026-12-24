@@ -10,8 +10,11 @@ import ProjectActionsModal from "./ProjectActionsModal";
 import InlineEdit from "../components/InlineEdit";
 import CommentPopover from "../components/CommentPopover";
 import AttachmentPopover from "../components/AttachmentPopover";
+import CollaboratorPopover from "../components/CollaboratorPopover";
 import { SIG, tint, PRIO_COLORS, STATUS_COLORS, prioColor, statusColor } from "../signals";
 import DateInput from "../components/DateInput";
+import { CampaignTabs, CampaignOverview, StageHeader, StageSide, CampaignFiles, CampaignAnalysis } from "./Campaign";
+import { StagesModal, StatusModal, STAGE_COLOR } from "../components/campaignShared";
 import Icon from "../components/Icon";
 const STATUSES = [{
   key: "new",
@@ -51,6 +54,7 @@ function stripHtml(html) {
 }
 export default function ProjectView({
   projectId,
+  tab: tabParam,
   navigate
 }) {
   const {
@@ -78,6 +82,11 @@ export default function ProjectView({
   const [hideDone, setHideDone] = useState(false);
   const [savedViews, setSavedViews] = useState([]);
   const [activeViewId, setActiveViewId] = useState(null);
+  // Campaign projects only: stages with their counts, status note, health.
+  const [campaign, setCampaign] = useState(null);
+  const [campaignModal, setCampaignModal] = useState(null); // "stages" | "status"
+  const isCampaign = project?.project_type === "campaign";
+  const loadCampaign = () => apiFetch(`/campaigns/${projectId}`).then(c => c.id === Number(projectId) && setCampaign(c)).catch(e => setNotice(e.message));
   const [customFields, setCustomFields] = useState([]);
   const [fieldValues, setFieldValues] = useState({});
   const buildSubtaskMap = allTasks => {
@@ -103,7 +112,9 @@ export default function ProjectView({
   const shallowEqualTask = (a, b) => {
     const keys = Object.keys(a).length >= Object.keys(b).length ? Object.keys(a) : Object.keys(b);
     for (const k of keys) {
-      if (a[k] !== b[k]) return false;
+      if (a[k] === b[k]) continue;
+      // Collaborators arrive as a new array every time: compare what's in it.
+      if (k !== "collaborators" || JSON.stringify(a[k]) !== JSON.stringify(b[k])) return false;
     }
     return true;
   };
@@ -128,6 +139,7 @@ export default function ProjectView({
       const [p, parentTasks, allTasks] = await Promise.all([apiFetch(`/projects/${projectId}`), apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`)]);
       setProject(p);
       setMembers(p.members || []);
+      if (p.project_type === "campaign") loadCampaign();
       const mergedAll = reconcileTasks(allTasks);
       const mergedById = {};
       mergedAll.forEach(t => { mergedById[t.id] = t; });
@@ -151,8 +163,16 @@ export default function ProjectView({
     }
   };
   useEffect(() => {
+    setCampaign(null);
     load();
   }, [projectId]);
+  // Stage counts follow the tasks: any change the list makes or the poll
+  // brings in refreshes them, grouped so a burst of edits asks once.
+  useEffect(() => {
+    if (!isCampaign) return;
+    const t = setTimeout(loadCampaign, 400);
+    return () => clearTimeout(t);
+  }, [tasks, subtaskMap, isCampaign]);
 
   // Keeps the board/list in sync with changes an automation rule makes
   // elsewhere (set_status/set_priority/create_task/add_comment, ...)
@@ -187,7 +207,13 @@ export default function ProjectView({
     }, 6000 + Math.floor(Math.random() * 1000) - 500);
     return () => clearInterval(intervalId);
   }, [projectId]);
+  const tab = isCampaign ? tabParam || "overview" : null;
+  const setTab = next => navigate({ name: "project", params: { projectId, tab: next === "overview" ? undefined : next } });
+  const activeStage = tab && campaign?.stages.find(s => `s${s.id}` === tab) || null;
+  // Tabs that show tasks through the board, list and Gantt.
+  const showsTasks = !isCampaign || !!activeStage || tab === "all";
   const filteredTasks = tasks.filter(t => {
+    if (activeStage && t.stage_id !== activeStage.id) return false;
     if (hideDone && t.status === "done") return false;
     if (filterStatus && t.status !== filterStatus) return false;
     if (filterAssignee && String(t.assignee_id) !== filterAssignee) return false;
@@ -277,6 +303,7 @@ export default function ProjectView({
     const payload = {
       project_id: Number(projectId),
       title,
+      ...(activeStage ? { stage_id: activeStage.id } : {}),
       ...rest
     };
     // The API only lets a light member create tasks assigned to themselves,
@@ -340,6 +367,17 @@ export default function ProjectView({
       }
     }));
   };
+  // Dragging a card to another stage on the campaign overview.
+  const onMoveToStage = async (task, stageId) => {
+    setNotice("");
+    onTaskChanged(task.id, { stage_id: stageId });
+    try {
+      onTaskChanged(task.id, await apiFetch(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ stage_id: stageId }) }));
+    } catch (e) {
+      setNotice(e.message || tr("Request failed"));
+      load();
+    }
+  };
   const onDrop = async (taskId, newStatus, newPosition) => {
     setTasks(prev => prev.map(t => t.id === taskId ? {
       ...t,
@@ -389,6 +427,8 @@ export default function ProjectView({
   // Light members see only their own tasks — assignee/category filters are
   // meaningless for them, and the members list is not theirs to browse.
   const isLight = project.role === "light_member";
+  const groupings = [["status", "Status"], ...(tab === "all" ? [["stage", "Stage"]] : []), ...(categories.length ? [["category", "Category"]] : [])];
+  const effectiveGroup = groupings.some(([v]) => v === groupBy) ? groupBy : "status";
   return <div className="pv">
 
       {/* ── Header ── */}
@@ -408,9 +448,9 @@ export default function ProjectView({
           </div>
 
           <div className="pv-actions">
-            <div className="seg">
+            {showsTasks && <div className="seg">
               {[["board", "board", "Board"], ["list", "list", "List"], ["gantt", "gantt", "Gantt"]].map(([v, icon, label]) => <button key={v} onClick={() => setView(v)} aria-pressed={view === v}><Icon name={icon} size={14} />{tr(label)}</button>)}
-            </div>
+            </div>}
           {isOwner && <button className="btn btn-ghost btn-sm" onClick={() => setShowActions(true)} title={tr("Scheduled tasks & overdue alerts")}><Icon name="calendar" size={14} /> {tr("Actions")}</button>}
           <button className="btn btn-ghost btn-sm" onClick={() => navigate({
             name: "project-analytics",
@@ -423,8 +463,10 @@ export default function ProjectView({
           </div>
         </div>
 
+        {isCampaign && campaign && <CampaignTabs campaign={campaign} tab={tab} onTab={setTab} />}
+
         {/* Filters */}
-        <div className="pv-filters">
+        {showsTasks && <div className="pv-filters">
           <select className="select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
             <option value="">{tr("All Statuses")}</option>
             {STATUSES.map(s => <option key={s.key} value={s.key}>{trVal("status", s.key, s.label)}</option>)}
@@ -483,16 +525,16 @@ export default function ProjectView({
           groupBy
         }} onApply={applyView} onSave={saveCurrentAsView} onDelete={deleteView} />}
 
-          {view === "list" && categories.length > 0 && <div className="pv-groupby">
+          {view === "list" && groupings.length > 1 && <div className="pv-groupby">
               <span>{tr("Group by")}</span>
               <div className="seg">
-                {[["status", "Status"], ["category", "Category"]].map(([v, label]) => <button key={v} onClick={() => setGroupBy(v)} aria-pressed={groupBy === v}>{tr(label)}</button>)}
+                {groupings.map(([v, label]) => <button key={v} onClick={() => setGroupBy(v)} aria-pressed={effectiveGroup === v}>{tr(label)}</button>)}
               </div>
             </div>}
           <span className="pv-count num" aria-live="polite">
             {tr(filteredTasks.length === 1 ? "1 task" : "{n} tasks", { n: filteredTasks.length })}
           </span>
-        </div>
+        </div>}
       </header>
 
       {isArchived && <div className="notice notice-locked" role="status">
@@ -508,13 +550,29 @@ export default function ProjectView({
 
       {/* ── Content ── */}
       <div className="pv-body">
-        {view === "board" ? <BoardView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} onDrop={onDrop} canDrag={!readOnly} /> : view === "gantt" ? <GanttView tasks={filteredTasks} subtaskMap={subtaskMap} dependencies={dependencies} onEdit={setEditTask} /> : <ListView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={!readOnly} projectId={projectId} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onQuickCreate={onQuickCreate} groupBy={groupBy} onAddSubtask={onAddSubtask} />}
+        {isCampaign && campaign && tab === "overview" && <CampaignOverview campaign={campaign} tasks={tasks} isOwner={isOwner} canEdit={!readOnly} onTab={setTab} onEdit={setEditTask} onMoveTask={onMoveToStage} onEditStages={() => setCampaignModal("stages")} onEditStatus={() => setCampaignModal("status")} />}
+        {tab === "files" && !isLight && <CampaignFiles projectId={projectId} />}
+        {tab === "analysis" && campaign && !isLight && <CampaignAnalysis projectId={projectId} stages={campaign.stages} onFull={() => navigate({ name: "project-analytics", params: { projectId } })} />}
+        {isCampaign && campaign && !showsTasks && !["overview", "files", "analysis"].includes(tab) && <p className="xd-empty">{tr("This stage no longer exists.")}</p>}
+        {activeStage && <StageHeader key={activeStage.id} stage={activeStage} isOwner={isOwner} canEdit={!readOnly} onChanged={loadCampaign} onEditStages={() => setCampaignModal("stages")} />}
+        {showsTasks && <div className={activeStage ? "stage-body" : undefined}>
+        {view === "board" ? <BoardView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} onDrop={onDrop} canDrag={!readOnly} /> : view === "gantt" ? <GanttView tasks={filteredTasks} subtaskMap={subtaskMap} dependencies={dependencies} onEdit={setEditTask} /> : <ListView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={!readOnly} projectId={projectId} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onQuickCreate={onQuickCreate} groupBy={effectiveGroup} stages={campaign?.stages} onAddSubtask={onAddSubtask} />}
+        {activeStage && <StageSide key={activeStage.id} projectId={projectId} stage={activeStage} isOwner={isOwner} canEdit={!readOnly} showFiles={!isLight} onChanged={loadCampaign} onTab={setTab} />}
+        </div>}
       </div>
 
       {/* ── Modals ── */}
-      {(showNewTask || editTask) && <TaskModal readOnly={readOnly} task={editTask} projectId={projectId} projectMembers={members} projectCategories={categories} onSave={onTaskSaved} onClose={() => {
+      {(showNewTask || editTask) && <TaskModal readOnly={readOnly} task={editTask} projectId={projectId} projectMembers={members} projectCategories={categories} defaultStageId={activeStage?.id} onSave={onTaskSaved} onClose={() => {
       setShowNewTask(false);
       setEditTask(null);
+    }} />}
+      {campaignModal === "stages" && campaign && <StagesModal projectId={projectId} stages={campaign.stages} members={members} onClose={() => setCampaignModal(null)} onSaved={() => {
+      setCampaignModal(null);
+      load();
+    }} />}
+      {campaignModal === "status" && <StatusModal projectId={projectId} projectName={project.name} onClose={() => setCampaignModal(null)} onSaved={() => {
+      setCampaignModal(null);
+      loadCampaign();
     }} />}
       {showActions && <ProjectActionsModal project={project} members={members} categories={categories} onClose={() => setShowActions(false)} />}
 
@@ -963,6 +1021,7 @@ function ListView({
   onCommentPosted,
   onQuickCreate,
   groupBy = "status",
+  stages = [],
   onAddSubtask,
   projectId
 }) {
@@ -975,7 +1034,15 @@ function ListView({
   // Groups are derived so the same rendering works for either dimension.
   // Each carries the field a quick-add row should preset, so a task created
   // inside a group lands in that group.
-  const groups = groupBy === "category" ? (() => {
+  const groups = groupBy === "stage" ? stages.map(st => ({
+    key: `stage-${st.id}`,
+    label: st.name,
+    color: STAGE_COLOR[st.status],
+    tasks: statuses.flatMap(s => tasksByStatus[s.key] || []).filter(t => t.stage_id === st.id),
+    preset: {
+      stage_id: st.id
+    }
+  })) : groupBy === "category" ? (() => {
     const all = statuses.flatMap(s => tasksByStatus[s.key] || []);
     const out = categories.map(cat => ({
       key: `cat-${cat.id}`,
@@ -1027,6 +1094,10 @@ function ListView({
     key: "assignee",
     label: tr("Assignee"),
     width: "132px"
+  }, {
+    key: "collaborators",
+    label: tr("Collaborators"),
+    width: "152px"
   }, {
     key: "requester",
     label: tr("Requester"),
@@ -1308,6 +1379,7 @@ function ListRow({
       value: String(m.id),
       label: m.display_name
     }))} onSave={v => saveTask("assignee_id", v ? Number(v) : null)} render={() => t.assignee_name || <span className="cell-quiet">{tr("Unassigned")}</span>} />,
+    collaborators: <CollaboratorPopover taskId={t.id} collaborators={t.collaborators} members={members} assigneeId={t.assignee_id} canEdit={canEdit} onChanged={(id, list) => onTaskChanged?.(id, { collaborators: list })} />,
     requester: <InlineEdit value={t.request_text ?? ""} readOnly={!canEdit} onSave={v => saveTask("request_text", v)} title={tr("Requester")} render={v => v || t.requester_name ? <span dir="auto">{v || t.requester_name}</span> : <span className="cell-quiet">–</span>} />,
     start: <InlineEdit type="date" value={t.start_date || ""} readOnly={!canEdit} onSave={v => saveTask("start_date", v)} render={v => v ? <span className="cell-date num">{fmtDate(v)}</span> : <span className="cell-quiet" aria-label={tr("No date")}>–</span>} />,
     due: <InlineEdit type="date" value={t.due_date || ""} readOnly={!canEdit} onSave={v => saveTask("due_date", v)} render={v => v ? <span className={`cell-date num${overdue ? " is-late" : ""}`}>

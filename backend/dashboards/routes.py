@@ -33,6 +33,7 @@ class DashboardConfig(BaseModel):
     project_ids:      list[int] = Field(default_factory=list, max_length=500)
     statuses:         list[Status] = Field(default_factory=list)
     categories:       list[str] = Field(default_factory=list, max_length=500)   # by name; "" = uncategorized
+    stages:           list[str] = Field(default_factory=list, max_length=500)   # by name; "" = no stage
     assignee_ids:     list[int] = Field(default_factory=list, max_length=500)   # 0 = unassigned
     # Rolling presets are resolved to dates by the browser at view time, so a
     # saved "last 30 days" keeps moving.
@@ -40,8 +41,8 @@ class DashboardConfig(BaseModel):
     done_from:        Optional[date] = None
     done_to:          Optional[date] = None
     include_subtasks: bool = True
-    group_by:         Literal["project", "category", "status", "assignee"] = "project"
-    charts:           list[Literal["project", "category", "status", "assignee"]] = Field(
+    group_by:         Literal["project", "stage", "category", "status", "assignee"] = "project"
+    charts:           list[Literal["project", "stage", "category", "status", "assignee"]] = Field(
         default_factory=lambda: ["project", "category", "assignee"])
 
 
@@ -74,13 +75,17 @@ def dashboard_options(user=Depends(get_current_user), db: DbConn = Depends(get_d
     projects = _owned_projects(db, user["user_id"])
     ids = [p["id"] for p in projects]
     if not ids:
-        return {"projects": [], "categories": [], "assignees": []}
+        return {"projects": [], "categories": [], "stages": [], "assignees": []}
     # Categories belong to one project each, so the same name in two projects
     # is two rows. Across projects they are treated as one category.
     categories = db.execute("""
         SELECT min(btrim(name)) AS name
         FROM project_categories WHERE project_id = ANY(%s)
         GROUP BY lower(btrim(name)) ORDER BY 1
+    """, (ids,)).fetchall()
+    stages = db.execute("""
+        SELECT min(btrim(name)) AS name FROM project_stages WHERE project_id = ANY(%s)
+        GROUP BY lower(btrim(name)) ORDER BY min(position), 1
     """, (ids,)).fetchall()
     assignees = db.execute("""
         SELECT u.id, u.display_name
@@ -93,6 +98,7 @@ def dashboard_options(user=Depends(get_current_user), db: DbConn = Depends(get_d
     return {
         "projects": projects,
         "categories": [c["name"] for c in categories],
+        "stages": [s["name"] for s in stages],
         "assignees": [dict(a) for a in assignees],
     }
 
@@ -123,6 +129,9 @@ def run_dashboard(cfg: DashboardConfig, user=Depends(get_current_user), db: DbCo
     if cfg.categories:
         where.append("lower(btrim(COALESCE(cat.name, pcat.name, ''))) = ANY(%s)")
         params.append([c.strip().lower() for c in cfg.categories])
+    if cfg.stages:
+        where.append("lower(btrim(COALESCE(st.name, ''))) = ANY(%s)")
+        params.append([s.strip().lower() for s in cfg.stages])
     if cfg.assignee_ids:
         where.append("COALESCE(t.assignee_id, 0) = ANY(%s)")
         params.append(cfg.assignee_ids)
@@ -135,11 +144,12 @@ def run_dashboard(cfg: DashboardConfig, user=Depends(get_current_user), db: DbCo
                a.display_name AS assignee_name,
                btrim(COALESCE(cat.name, pcat.name)) AS category_name,
                COALESCE(cat.color, pcat.color) AS category_color,
-               par.title AS parent_title
+               par.title AS parent_title, btrim(st.name) AS stage_name
         FROM tasks t
         JOIN projects p ON p.id = t.project_id
         LEFT JOIN tasks par ON par.id = t.parent_task_id
         LEFT JOIN users a ON a.id = t.assignee_id
+        LEFT JOIN project_stages st ON st.id = t.stage_id
         LEFT JOIN project_categories cat  ON cat.id  = t.category_id
         LEFT JOIN project_categories pcat ON pcat.id = par.category_id
         WHERE {' AND '.join(where)}
@@ -148,7 +158,7 @@ def run_dashboard(cfg: DashboardConfig, user=Depends(get_current_user), db: DbCo
     """, params).fetchall()
 
     today = date.today().isoformat()
-    groups = {"project": {}, "category": {}, "status": {}, "assignee": {}}
+    groups = {"project": {}, "stage": {}, "category": {}, "status": {}, "assignee": {}}
     totals = {"total": len(rows), "subtasks": 0, "overdue": 0,
               "new": 0, "open": 0, "in_progress": 0, "done": 0}
 
@@ -170,6 +180,7 @@ def run_dashboard(cfg: DashboardConfig, user=Depends(get_current_user), db: DbCo
             totals["overdue"] += 1
         bump("project", r["project_id"], r["project_name"], r["project_color"], s)
         bump("category", (r["category_name"] or "").lower(), r["category_name"], r["category_color"], s)
+        bump("stage", (r["stage_name"] or "").lower(), r["stage_name"], None, s)
         bump("status", s, s, None, s)
         bump("assignee", r["assignee_id"] or 0, r["assignee_name"], None, s)
 

@@ -27,6 +27,7 @@ from automations.routes import router as automations_router
 from integrations.routes import router as logbook_integrations_router
 from integrations.routes import webhook_router as webhook_integrations_router
 from dashboards.routes import router as dashboards_router
+from campaigns.routes import router as campaigns_router, portfolio_router, admin_router as campaign_admin_router
 from config import settings
 import taskiq_app
 
@@ -110,6 +111,9 @@ app.include_router(automations_router,       prefix="/api",          tags=["auto
 app.include_router(logbook_integrations_router, prefix="/api",       tags=["logbook-integrations"])
 app.include_router(webhook_integrations_router, prefix="/api",       tags=["webhook-integrations"])
 app.include_router(dashboards_router,        prefix="/api",          tags=["dashboards"])
+app.include_router(campaigns_router,         prefix="/api",          tags=["campaigns"])
+app.include_router(portfolio_router,         prefix="/api",          tags=["portfolio"])
+app.include_router(campaign_admin_router,    prefix="/api",          tags=["campaign-settings"])
 
 
 # ── Public endpoints (no auth) ─────────────────────────────────────────────────
@@ -149,4 +153,4 @@ else:
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8002, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)

@@ -12,11 +12,11 @@ import TaskModal from "../components/TaskModal";
 const STATUSES = ["new", "open", "in_progress", "done"];
 const STATUS_LABEL = { new: "New", open: "Open", in_progress: "In Progress", done: "Done" };
 const PRIO_LABEL = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
-const DIMENSIONS = [["project", "Project"], ["category", "Category"], ["status", "Status"], ["assignee", "Assignee"]];
+const DIMENSIONS = [["project", "Project"], ["stage", "Stage"], ["category", "Category"], ["status", "Status"], ["assignee", "Assignee"]];
 const DONE_PRESETS = [["", "Any time"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["month", "This month"], ["last_month", "Last month"], ["custom", "Custom dates"]];
 
 const DEFAULTS = {
-  project_ids: [], statuses: [], categories: [], assignee_ids: [],
+  project_ids: [], statuses: [], categories: [], stages: [], assignee_ids: [],
   done_preset: "", done_from: null, done_to: null,
   include_subtasks: true, group_by: "project", charts: ["project", "category", "assignee"],
 };
@@ -125,7 +125,7 @@ export default function CrossDashboard() {
   const t = data?.totals;
   const isDefault = JSON.stringify(cfg) === JSON.stringify(DEFAULTS);
   const labelFor = (dim, g) => dim === "status" ? statusLabel(g.key)
-    : g.label || (dim === "category" ? tr("Uncategorized") : tr("Unassigned"));
+    : g.label || tr({ category: "Uncategorized", stage: "No stage" }[dim] || "Unassigned");
 
   return <div className="dash xd">
     <header className="xd-head">
@@ -152,6 +152,8 @@ export default function CrossDashboard() {
         options={STATUSES.map(s => ({ value: s, label: statusLabel(s), color: STATUS_COLORS[s] }))} />
       <MultiSelect label={tr("Category")} selected={cfg.categories} onChange={v => set({ categories: v })}
         options={[...(options?.categories || []).map(c => ({ value: c, label: c })), { value: "", label: tr("Uncategorized") }]} />
+      {options?.stages?.length > 0 && <MultiSelect label={tr("Stage")} selected={cfg.stages} onChange={v => set({ stages: v })}
+        options={[...options.stages.map(s => ({ value: s, label: s })), { value: "", label: tr("No stage") }]} />}
       <MultiSelect label={tr("Assignee")} selected={cfg.assignee_ids} onChange={v => set({ assignee_ids: v })}
         options={[...(options?.assignees || []).map(a => ({ value: a.id, label: a.display_name })), { value: 0, label: tr("Unassigned") }]} />
       <label className="xd-field">
@@ -245,6 +247,7 @@ function Breakdown({ title, rows, labelOf }) {
 
 const groupKey = {
   project: t => String(t.project_id),
+  stage: t => (t.stage_name || "").toLowerCase(),
   category: t => (t.category_name || "").toLowerCase(),
   status: t => t.status,
   assignee: t => String(t.assignee_id || 0),
@@ -258,6 +261,7 @@ function TaskTable({ tasks, groupBy, groups, labelOf, onOpen }) {
     return m;
   }, [tasks, groupBy]);
   const today = iso(new Date());
+  const hasStages = tasks.some(t => t.stage_name);
 
   return <div className="xd-groups">
     {groups.filter(g => byGroup[g.key]).map(g => {
@@ -274,6 +278,7 @@ function TaskTable({ tasks, groupBy, groups, labelOf, onOpen }) {
           <thead><tr>
             <th scope="col">{tr("Task")}</th>
             {groupBy !== "project" && <th scope="col">{tr("Project")}</th>}
+            {hasStages && groupBy !== "stage" && <th scope="col">{tr("Stage")}</th>}
             {groupBy !== "category" && <th scope="col">{tr("Category")}</th>}
             {groupBy !== "status" && <th scope="col">{tr("Status")}</th>}
             <th scope="col">{tr("Priority")}</th>
@@ -293,6 +298,7 @@ function TaskTable({ tasks, groupBy, groups, labelOf, onOpen }) {
                 {t.parent_task_id && !nested && <span className="xd-parent" dir="auto">{tr("in {title}", { title: t.parent_title })}</span>}
               </td>
               {groupBy !== "project" && <td dir="auto">{t.project_name}</td>}
+              {hasStages && groupBy !== "stage" && <td dir="auto">{t.stage_name || <span className="cell-quiet">–</span>}</td>}
               {groupBy !== "category" && <td>{t.category_name ? <span className="chip" style={{ "--c": t.category_color || SIG.slate }}>{t.category_name}</span> : <span className="cell-quiet">–</span>}</td>}
               {groupBy !== "status" && <td><span className="chip" style={{ "--c": STATUS_COLORS[t.status] }}>{statusLabel(t.status)}</span></td>}
               <td><span className="chip chip-line" style={{ "--c": PRIO_COLORS[t.priority] }}>{trVal("prio", t.priority, PRIO_LABEL[t.priority] || t.priority)}</span></td>

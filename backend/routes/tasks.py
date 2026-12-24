@@ -74,6 +74,7 @@ class TaskCreate(BaseModel):
     due_date:       Optional[str] = None
     parent_task_id: Optional[int] = None
     category_id:    Optional[int] = None
+    stage_id:       Optional[int] = None      # campaign projects; a subtask follows its parent
 
 class TaskUpdate(BaseModel):
     title:          Optional[str] = None
@@ -88,6 +89,7 @@ class TaskUpdate(BaseModel):
     position:       Optional[int] = None
     parent_task_id: Optional[int] = None
     category_id:    Optional[int] = None
+    stage_id:       Optional[int] = None      # campaign projects; a subtask follows its parent
 
 class CommentCreate(BaseModel):
     body: str
@@ -118,6 +120,11 @@ def task_row(db, task_id):
         LEFT JOIN project_categories cat ON cat.id = t.category_id
         WHERE t.id = %s AND t.deleted_at IS NULL
     """, (task_id,)).fetchone()
+
+def check_stage(db, project_id, stage_id):
+    if stage_id and not db.execute("SELECT 1 FROM project_stages WHERE id=%s AND project_id=%s",
+                                   (stage_id, project_id)).fetchone():
+        raise HTTPException(status_code=400, detail="This stage belongs to another project")
 
 def ensure_project_member(db, project_id, user_id, role="member"):
     existing = db.execute(
@@ -302,7 +309,10 @@ def list_tasks(
                (SELECT COUNT(*) FROM tasks s WHERE s.parent_task_id=t.id AND s.status='done' AND s.deleted_at IS NULL) as subtask_done,
                cat.name as category_name, cat.color as category_color,
                (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id=t.id) as comment_count,
-               (SELECT COUNT(*) FROM task_attachments ta WHERE ta.task_id=t.id) as attachment_count
+               (SELECT COUNT(*) FROM task_attachments ta WHERE ta.task_id=t.id) as attachment_count,
+               COALESCE((SELECT json_agg(json_build_object('id', cu.id, 'display_name', cu.display_name) ORDER BY cu.display_name)
+                         FROM task_collaborators c JOIN users cu ON cu.id = c.user_id
+                         WHERE c.task_id = t.id), '[]'::json) as collaborators
         FROM tasks t
         JOIN  projects p    ON p.id  = t.project_id
         JOIN  project_members pm ON pm.project_id = p.id AND pm.user_id = %s
@@ -353,13 +363,14 @@ def create_task(body: TaskCreate, user=Depends(get_current_user_or_api_key), db:
         parent = db.execute("SELECT project_id FROM tasks WHERE id=%s AND deleted_at IS NULL", (body.parent_task_id,)).fetchone()
         if not parent or parent["project_id"] != body.project_id:
             raise HTTPException(status_code=400, detail="Invalid parent task")
+    check_stage(db, body.project_id, body.stage_id)
     new_row = db.execute(
         """INSERT INTO tasks (project_id, title, description, status, priority,
-               assignee_id, reporter_id, requester_id, request_text, start_date, due_date, parent_task_id, category_id)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+               assignee_id, reporter_id, requester_id, request_text, start_date, due_date, parent_task_id, category_id, stage_id)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
         (body.project_id, body.title, body.description, body.status, body.priority,
          body.assignee_id, user["user_id"], body.requester_id, body.request_text,
-         body.start_date, body.due_date, body.parent_task_id, body.category_id)
+         body.start_date, body.due_date, body.parent_task_id, body.category_id, body.stage_id)
     ).fetchone()
     task_id = new_row["id"]
     if body.assignee_id:
@@ -823,6 +834,8 @@ def update_task(task_id: int, body: TaskUpdate, user=Depends(get_current_user), 
             raise HTTPException(status_code=400, detail="Invalid status")
         if updates["status"] == "done" and row["status"] != "done":
             _check_can_close(db, task_id, row)
+
+    check_stage(db, row["project_id"], updates.get("stage_id"))
 
     new_assignee  = updates.get("assignee_id")
     new_requester = updates.get("requester_id")

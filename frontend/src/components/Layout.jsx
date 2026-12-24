@@ -28,6 +28,7 @@ export default function Layout({ children, navigate, currentPage, currentParams 
 
   const [projects, setProjects]           = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [showPortfolio, setShowPortfolio] = useState(false);
   const [showNotif, setShowNotif]         = useState(false);
   // Open by default on wide screens; under 60rem the sidebar overlays the
   // page, so it starts closed there.
@@ -39,7 +40,10 @@ export default function Layout({ children, navigate, currentPage, currentParams 
   useEffect(() => { applyTheme(theme); }, [theme]);
 
   useEffect(() => {
-    const loadProjects = () => apiFetch("/projects").then(setProjects).catch(() => {});
+    const loadProjects = () => {
+      apiFetch("/projects").then(setProjects).catch(() => {});
+      apiFetch("/portfolio/access").then(a => setShowPortfolio(a.allowed)).catch(() => {});
+    };
     loadProjects();
     apiFetch("/users/notifications").then(setNotifications).catch(() => {});
     window.addEventListener(PROJECTS_CHANGED, loadProjects);
@@ -114,6 +118,9 @@ export default function Layout({ children, navigate, currentPage, currentParams 
           {isProjectOwnerAnywhere && <NavItem label={tr("Cross-project")} icon="chart"
             active={currentPage==="cross-dashboard"}
             onClick={()=>navigate({name:"cross-dashboard",params:{}})} />}
+          {showPortfolio && <NavItem label={tr("Portfolio")} icon="board"
+            active={currentPage==="portfolio"}
+            onClick={()=>navigate({name:"portfolio",params:{}})} />}
 
           {(isAdmin || showAutomationsLink) && <>
             <SectionLabel>{tr("Administration")}</SectionLabel>
@@ -126,6 +133,9 @@ export default function Layout({ children, navigate, currentPage, currentParams 
             {isAdmin && <NavItem label={tr("Integrations")} icon="link"
               active={currentPage==="integrations"}
               onClick={()=>navigate({name:"integrations",params:{}})} />}
+            {isAdmin && <NavItem label={tr("Campaign settings")} icon="clipboard"
+              active={currentPage==="campaign-settings"}
+              onClick={()=>navigate({name:"campaign-settings",params:{}})} />}
           </>}
 
           <SectionLabel>{tr("Projects")}</SectionLabel>

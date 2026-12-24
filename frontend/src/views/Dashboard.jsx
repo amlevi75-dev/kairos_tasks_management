@@ -5,6 +5,8 @@ import TaskModal from "../components/TaskModal";
 import FieldBuilder from "../components/FieldBuilder";
 import { SIG, tint, STATUS_COLORS, PRIO_COLORS } from "../signals";
 import Icon from "../components/Icon";
+import DateInput from "../components/DateInput";
+import { StageEditor, newStage, stagePayload } from "../components/campaignShared";
 const STATUS_LABEL = { new: "New", open: "Open", in_progress: "In Progress", done: "Done" };
 const PRIO_LABEL = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 const ROLE_LABEL = { owner: "Owner", member: "Member", viewer: "Viewer", light_member: "Light member" };
@@ -25,17 +27,37 @@ export default function Dashboard({
     color: "#3b82f6"
   });
   const [newProjFields, setNewProjFields] = useState([]);
+  const [projType, setProjType] = useState("standard");
+  const [camp, setCamp] = useState({ start_date: "", end_date: "", create_folder: true });
+  const [stages, setStages] = useState(() => [newStage()]);
+  const [createError, setCreateError] = useState("");
+  const [creating, setCreating] = useState(false);
   useEffect(() => {
     apiFetch("/projects").then(setProjects).catch(() => {});
     apiFetch("/projects/archived-list").then(setArchived).catch(() => {});
     apiFetch("/tasks/my/assigned").then(setMyTasks).catch(() => {});
   }, []);
   const createProject = async () => {
-    if (!newProj.name.trim()) return;
-    const p = await apiFetch("/projects", {
-      method: "POST",
-      body: JSON.stringify(newProj)
-    });
+    if (!newProj.name.trim() || creating) return;
+    const campaign = projType === "campaign";
+    if (campaign && stages.some(s => !s.name.trim())) {
+      setCreateError(tr("Every stage needs a name"));
+      return;
+    }
+    setCreateError("");
+    setCreating(true);
+    let p;
+    try {
+      p = await apiFetch(campaign ? "/campaigns" : "/projects", {
+        method: "POST",
+        body: JSON.stringify(campaign ? { ...newProj, start_date: camp.start_date || null, end_date: camp.end_date || null, create_folder: camp.create_folder, stages: stagePayload(stages) } : newProj)
+      });
+    } catch (e) {
+      setCreateError(e.message);
+      return;
+    } finally {
+      setCreating(false);
+    }
     // Save any custom field definitions
     for (const [i, f] of newProjFields.entries()) {
       if (!f.label.trim()) continue;
@@ -56,6 +78,10 @@ export default function Dashboard({
       color: "#3b82f6"
     });
     setNewProjFields([]);
+    if (campaign) {
+      if (p.warning) alert(tr(p.warning));
+      navigate({ name: "project", params: { projectId: p.id } });
+    }
   };
   const statCounts = myTasks.reduce((acc, t) => {
     acc[t.status] = (acc[t.status] || 0) + 1;
@@ -201,13 +227,19 @@ export default function Dashboard({
       {/* New Project Modal */}
       {showNewProject && <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowNewProject(false)}>
           <div className="modal" style={{
-        maxWidth: 600
+        maxWidth: projType === "campaign" ? 820 : 600
       }}>
             <div className="modal-header">
               <h2 className="modal-title">{tr("New Project")}</h2>
               <button className="icon-btn" onClick={() => setShowNewProject(false)} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
             </div>
             <div className="modal-body">
+              <div className="type-pick" role="radiogroup" aria-label={tr("Project type")}>
+                {[["standard", "Standard", "One task list."], ["campaign", "Campaign", "Stages, one after another or in parallel, each with its own tasks, folders and files."]].map(([v, l, d]) => <label key={v}>
+                    <input type="radio" name="project-type" checked={projType === v} onChange={() => setProjType(v)} />
+                    <span><strong>{tr(l)}</strong><small>{tr(d)}</small></span>
+                  </label>)}
+              </div>
               <div className="form-group">
                 <label className="form-label">{tr("Project Name")}</label>
                 <input className="input" placeholder={tr("e.g. IT Infrastructure 2025")} value={newProj.name} onChange={e => setNewProj(f => ({
@@ -241,6 +273,14 @@ export default function Dashboard({
               }} />)}
                 </div>
               </div>
+              {projType === "campaign" && <>
+                  <div className="form-pair">
+                    <div className="form-group"><label className="form-label">{tr("Start Date")}</label><DateInput value={camp.start_date} onChange={e => setCamp(c => ({ ...c, start_date: e.target.value }))} /></div>
+                    <div className="form-group"><label className="form-label">{tr("End date")}</label><DateInput value={camp.end_date} onChange={e => setCamp(c => ({ ...c, end_date: e.target.value }))} /></div>
+                  </div>
+                  <StageEditor rows={stages} onChange={setStages} />
+                  <label className="check"><input type="checkbox" checked={camp.create_folder} onChange={e => setCamp(c => ({ ...c, create_folder: e.target.checked }))} /> {tr("Create the project folder now, with a subfolder for each stage")}</label>
+                </>}
               <div style={{
             borderTop: "1px solid var(--border)",
             paddingTop: 14
@@ -259,7 +299,8 @@ export default function Dashboard({
             </div>
             <div className="modal-footer">
               <button className="btn btn-ghost" onClick={() => setShowNewProject(false)}>{tr("Cancel")}</button>
-              <button className="btn btn-primary" onClick={createProject}>{tr("Create Project")}</button>
+              {createError && <span className="xd-error" role="alert">{createError}</span>}
+              <button className="btn btn-primary" onClick={createProject} disabled={creating || !newProj.name.trim()}>{creating ? tr("Saving…") : tr("Create Project")}</button>
             </div>
           </div>
         </div>}

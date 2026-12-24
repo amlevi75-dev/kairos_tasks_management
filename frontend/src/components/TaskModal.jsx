@@ -172,7 +172,9 @@ export default function TaskModal({
   onSave,
   onClose,
   // Viewers and archived projects: everything can be read, nothing changed.
-  readOnly = false
+  readOnly = false,
+  // Campaign projects: the stage a new task starts in.
+  defaultStageId = null
 }) {
   const isEdit = !!task;
   const isSubtask = !!task?.parent_task_id;
@@ -186,6 +188,7 @@ export default function TaskModal({
     requester_id: task?.requester_id != null ? String(task.requester_id) : "",
     request_text: task?.request_text || "",
     category_id: task?.category_id != null ? String(task.category_id) : "",
+    stage_id: String(task?.stage_id ?? defaultStageId ?? ""),
     start_date: task?.start_date || "",
     due_date: task?.due_date || ""
   });
@@ -202,6 +205,7 @@ export default function TaskModal({
   // Open "blocked by" tasks. Related links never block closing.
   const openBlockers = deps.blockers.filter(b => (b.dep_type || "finish_to_start") === "finish_to_start" && b.status !== "done");
   const [collaborators, setCollaborators] = useState([]);
+  const [stages, setStages] = useState([]); // empty unless this is a campaign
   const [showSubForm, setShowSubForm] = useState(false);
   const [subForm, setSubForm] = useState({
     title: "",
@@ -237,6 +241,7 @@ export default function TaskModal({
         requester_id: t.requester_id != null ? String(t.requester_id) : "",
         request_text: t.request_text ?? "",
         category_id: t.category_id != null ? String(t.category_id) : "",
+        stage_id: t.stage_id != null ? String(t.stage_id) : "",
         start_date: t.start_date ?? "",
         due_date: t.due_date ?? ""
       };
@@ -256,6 +261,7 @@ export default function TaskModal({
       apiFetch(`/users?project_id=${resolvedProjectId}`).then(data => {
         if (data.length > 0) setMembers(data);
       }).catch(() => {});
+      apiFetch(`/campaigns/${resolvedProjectId}/stages`).then(setStages).catch(() => {});
     }
     if (isEdit && task.id) {
       apiFetch(`/tasks/${task.id}/dependencies`).then(setDeps).catch(() => {});
@@ -304,6 +310,9 @@ export default function TaskModal({
         requester_id: form.requester_id ? Number(form.requester_id) : null,
         request_text: form.request_text || null,
         category_id: form.category_id ? Number(form.category_id) : null,
+        // Left out (undefined is not sent) when there is nothing to choose:
+        // the server then keeps or picks the stage itself.
+        stage_id: stages.length && !isSubtask && form.stage_id ? Number(form.stage_id) : undefined,
         start_date: form.start_date || null,
         due_date: form.due_date || null,
         project_id: resolvedProjectId
@@ -531,6 +540,15 @@ export default function TaskModal({
                 <label className="form-label">{tr("Requester")}</label>
                 <input className="input" placeholder={tr("Name or description of requester\u2026")} value={form.request_text || ""} onChange={e => set("request_text", e.target.value)} />
               </div>
+              {stages.length > 0 && !isSubtask && <div className="form-group">
+                  <label className="form-label">{tr("Stage")}</label>
+                  <select className="select" style={{
+              width: "100%"
+            }} value={form.stage_id} onChange={e => set("stage_id", e.target.value)}>
+                    {!form.stage_id && <option value="">{tr("Current stage")}</option>}
+                    {stages.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                  </select>
+                </div>}
               {projectCategories.length > 0 && <div className="form-group">
                   <label className="form-label">{tr("Category")}</label>
                   <select className="select" style={{

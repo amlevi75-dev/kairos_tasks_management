@@ -19,6 +19,14 @@ try {
   document.documentElement.setAttribute("data-theme", theme);
 } catch {}
 
+// Windows are modal: only their own buttons (X, Cancel, Save) close them. A click
+// on the dimmed area around one is dropped here, before React sees it, so a
+// missed click, or a text selection that ends outside, never loses a form.
+// This covers every window that uses the .modal-overlay class.
+window.addEventListener("click", e => {
+  if (e.target instanceof Element && e.target.classList.contains("modal-overlay")) e.stopPropagation();
+}, true);
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />

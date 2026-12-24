@@ -460,6 +460,137 @@ def init_db():
             UNIQUE(user_id, name)
         );
 
+        -- ── Campaign projects (see campaigns/) ──
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS project_type    TEXT NOT NULL DEFAULT 'standard'
+            CHECK (project_type IN ('standard','campaign'));
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS start_date      DATE;
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS end_date        DATE;
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS restricted      BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS health_override TEXT CHECK (health_override IN ('at_risk','late'));
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS folder_name     TEXT;
+        ALTER TABLE users    ADD COLUMN IF NOT EXISTS is_executive    BOOLEAN NOT NULL DEFAULT false;
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key   TEXT PRIMARY KEY,
+            value JSONB NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS project_stages (
+            id           SERIAL PRIMARY KEY,
+            project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name         TEXT NOT NULL,
+            position     INTEGER NOT NULL DEFAULT 0,
+            lead_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            start_date   DATE,
+            due_date     DATE,
+            status       TEXT NOT NULL DEFAULT 'not_started'
+                         CHECK (status IN ('not_started','active','on_hold','done')),
+            completed_at TIMESTAMP,
+            folder_name  TEXT NOT NULL,
+            created_at   TIMESTAMP NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_stages_project ON project_stages(project_id, position);
+
+        CREATE TABLE IF NOT EXISTS stage_links (
+            id         SERIAL PRIMARY KEY,
+            stage_id   INTEGER NOT NULL REFERENCES project_stages(id) ON DELETE CASCADE,
+            label      TEXT NOT NULL,
+            path       TEXT NOT NULL,
+            created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_stage_links_stage ON stage_links(stage_id);
+
+        CREATE TABLE IF NOT EXISTS stage_templates (
+            id         SERIAL PRIMARY KEY,
+            name       TEXT NOT NULL UNIQUE,
+            stages     JSONB NOT NULL,
+            created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT now()
+        );
+
+        -- Who uploaded a project file. The files themselves are listed from
+        -- the project folder.
+        CREATE TABLE IF NOT EXISTS project_files (
+            id          SERIAL PRIMARY KEY,
+            project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            folder      TEXT NOT NULL,
+            filename    TEXT NOT NULL,
+            size        BIGINT NOT NULL,
+            uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at  TIMESTAMP NOT NULL DEFAULT now(),
+            UNIQUE (project_id, folder, filename)
+        );
+
+        CREATE TABLE IF NOT EXISTS project_updates (
+            id         SERIAL PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            author_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            body       TEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_updates_latest ON project_updates(project_id, created_at DESC);
+
+        -- Which projects each executive sees in the portfolio. None until an
+        -- administrator picks them.
+        CREATE TABLE IF NOT EXISTS portfolio_projects (
+            user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            PRIMARY KEY (user_id, project_id)
+        );
+
+        ALTER TABLE tasks ADD COLUMN IF NOT EXISTS stage_id INTEGER REFERENCES project_stages(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_tasks_stage ON tasks(stage_id) WHERE stage_id IS NOT NULL;
+
+        -- Keeps tasks.stage_id right whoever writes the task (the form, inline
+        -- edit, templates, automation rules in the worker): a subtask is in its
+        -- parent's stage, a campaign task without a valid stage goes to the
+        -- current one, and a standard project has none.
+        CREATE OR REPLACE FUNCTION kairos_set_stage() RETURNS trigger AS $$
+        BEGIN
+            IF NEW.parent_task_id IS NOT NULL THEN
+                SELECT stage_id INTO NEW.stage_id FROM tasks WHERE id = NEW.parent_task_id;
+            ELSIF NEW.stage_id IS NULL OR NOT EXISTS (
+                SELECT 1 FROM project_stages WHERE id = NEW.stage_id AND project_id = NEW.project_id) THEN
+                NEW.stage_id := (
+                    SELECT id FROM project_stages WHERE project_id = NEW.project_id
+                    ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'not_started' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END,
+                             position, id
+                    LIMIT 1);
+            END IF;
+            RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS trg_tasks_stage ON tasks;
+        CREATE TRIGGER trg_tasks_stage
+            BEFORE INSERT OR UPDATE OF stage_id, parent_task_id, project_id ON tasks
+            FOR EACH ROW EXECUTE FUNCTION kairos_set_stage();
+
+        CREATE OR REPLACE FUNCTION kairos_move_subtasks() RETURNS trigger AS $$
+        BEGIN
+            UPDATE tasks SET stage_id = NEW.stage_id WHERE parent_task_id = NEW.id;
+            RETURN NULL;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS trg_tasks_stage_subtasks ON tasks;
+        CREATE TRIGGER trg_tasks_stage_subtasks
+            AFTER UPDATE OF stage_id ON tasks
+            FOR EACH ROW WHEN (OLD.stage_id IS DISTINCT FROM NEW.stage_id)
+            EXECUTE FUNCTION kairos_move_subtasks();
+
+        -- Starter templates, added once. Deleting them later is respected.
+        INSERT INTO stage_templates (name, stages)
+        SELECT v.name, v.stages::jsonb FROM (VALUES
+            ('Marketing campaign', '["Brief","Planning","Creative","Production","Launch","Review"]'),
+            ('Event',              '["Concept","Invitations","Logistics","Event day","Follow-up"]'),
+            ('Recruitment',        '["Requirements","Advertising","Screening","Interviews","Onboarding"]')
+        ) AS v(name, stages)
+        WHERE NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'stage_templates_seeded')
+        ON CONFLICT (name) DO NOTHING;
+        INSERT INTO app_settings (key, value) VALUES ('stage_templates_seeded', 'true'::jsonb) ON CONFLICT DO NOTHING;
+
         ALTER TABLE automation_actions DROP CONSTRAINT IF EXISTS automation_actions_action_type_check;
         ALTER TABLE automation_actions ADD CONSTRAINT automation_actions_action_type_check
             CHECK (action_type IN ('create_task','send_email','add_comment','set_priority','set_status','post_logbook_event','call_webhook'));
