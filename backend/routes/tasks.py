@@ -76,6 +76,12 @@ class TaskCreate(BaseModel):
     category_id:    Optional[int] = None
     stage_id:       Optional[int] = None      # campaign projects; a subtask follows its parent
 
+class TaskPush(BaseModel):
+    project_name: str
+    task_name:    str
+    priority:     str
+    description:  Optional[str] = None
+
 class TaskUpdate(BaseModel):
     title:          Optional[str] = None
     description:    Optional[str] = None
@@ -384,6 +390,40 @@ def create_task(body: TaskCreate, user=Depends(get_current_user_or_api_key), db:
     _notify_nodered_async(result, "task.created")
     _dispatch_automation_event(result, "task_created")
     return result
+
+@router.post("/push", status_code=201)
+def push_task(body: TaskPush, user=Depends(get_current_user_or_api_key), db: DbConn = Depends(get_db)):
+    """
+    Create a task from another application, addressing the project by name
+    instead of id. Authenticate with the X-API-Key header. The status is
+    always "new"; everything else (permissions, notifications, automations)
+    is create_task's normal behaviour.
+    """
+    title = body.task_name.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="task_name must not be empty")
+    # Only the caller's own projects are searched, so the endpoint can't be
+    # used to discover the names of projects it has no access to.
+    matches = db.execute("""
+        SELECT p.id FROM projects p
+        JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = %s
+        WHERE lower(trim(p.name)) = lower(%s) AND p.archived = 0
+    """, (user["user_id"], body.project_name.strip())).fetchall()
+    if not matches:
+        raise HTTPException(status_code=404, detail="Project not found, or no access to it")
+    # Project names are not unique in the database: refuse rather than guess.
+    if len(matches) > 1:
+        raise HTTPException(status_code=409, detail="More than one project has this name")
+    return create_task(
+        TaskCreate(
+            project_id=matches[0]["id"],
+            title=title,
+            description=body.description,
+            status="new",
+            priority=body.priority.strip().lower(),
+        ),
+        user=user, db=db,
+    )
 
 def _check_can_close(db, task_id: int, row) -> None:
     """Refuse to mark a task done while it has open subtasks, or while a task

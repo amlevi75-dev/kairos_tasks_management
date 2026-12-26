@@ -26,6 +26,7 @@ from project_actions.routes import router as project_actions_router
 from automations.routes import router as automations_router
 from integrations.routes import router as logbook_integrations_router
 from integrations.routes import webhook_router as webhook_integrations_router
+from integrations.inbound import router as inbound_webhooks_router
 from dashboards.routes import router as dashboards_router
 from campaigns.routes import router as campaigns_router, portfolio_router, admin_router as campaign_admin_router
 from config import settings
@@ -110,6 +111,7 @@ app.include_router(project_actions_router,   prefix="/api",          tags=["proj
 app.include_router(automations_router,       prefix="/api",          tags=["automations"])
 app.include_router(logbook_integrations_router, prefix="/api",       tags=["logbook-integrations"])
 app.include_router(webhook_integrations_router, prefix="/api",       tags=["webhook-integrations"])
+app.include_router(inbound_webhooks_router,  prefix="/api",          tags=["inbound-webhooks"])
 app.include_router(dashboards_router,        prefix="/api",          tags=["dashboards"])
 app.include_router(campaigns_router,         prefix="/api",          tags=["campaigns"])
 app.include_router(portfolio_router,         prefix="/api",          tags=["portfolio"])

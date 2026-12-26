@@ -212,6 +212,16 @@ def require_admin(user=Depends(get_current_user)):
 # want the integration to have (e.g. add it as a member of the one
 # project Node-RED writes into) rather than making it an admin.
 
+def get_service_user(db: DbConn, username: str | None) -> dict | None:
+    """The active user an integration acts as, shaped like get_current_user's result."""
+    row = db.execute(
+        "SELECT id as user_id, username, display_name, email, "
+        "COALESCE(is_admin, 0) as is_admin, auth_source, COALESCE(language, 'en') as language "
+        "FROM users WHERE username=%s AND is_active=1",
+        (username,)
+    ).fetchone()
+    return dict(row) if row else None
+
 def get_current_user_or_api_key(
     session_token: str | None = Cookie(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
@@ -226,16 +236,11 @@ def get_current_user_or_api_key(
             raise HTTPException(status_code=401, detail="Not authenticated")
         if not secrets.compare_digest(x_api_key, settings.API_KEY):
             raise HTTPException(status_code=401, detail="Invalid API key")
-        row = db.execute(
-            "SELECT id as user_id, username, display_name, email, "
-            "COALESCE(is_admin, 0) as is_admin, auth_source, COALESCE(language, 'en') as language "
-            "FROM users WHERE username=%s AND is_active=1",
-            (settings.API_KEY_USERNAME,)
-        ).fetchone()
-        if not row:
+        user = get_service_user(db, settings.API_KEY_USERNAME)
+        if not user:
             log_msg = f"API key accepted but API_KEY_USERNAME '{settings.API_KEY_USERNAME}' has no active user row"
             raise HTTPException(status_code=500, detail=log_msg)
-        return dict(row)
+        return user
 
     raise HTTPException(status_code=401, detail="Not authenticated")
 

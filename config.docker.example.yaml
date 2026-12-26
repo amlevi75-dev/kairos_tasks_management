@@ -83,3 +83,11 @@ nodered:
 api_key:
   key:      ""
   username: "svc_nodered"
+
+# Systems allowed to open tasks via POST /api/webhooks/tickets (see README.md).
+# Omit to keep the endpoint closed.
+# webhooks:
+#   sources:
+#     - name: ticketmaster
+#       token: ""                      # 32 characters minimum
+#       username: "svc_ticketmaster"   # active Kairos user, member of the target projects

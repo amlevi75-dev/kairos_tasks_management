@@ -112,4 +112,9 @@ class Settings:
         self.API_KEY          = ik.get("key", "")
         self.API_KEY_USERNAME = ik.get("username", "")
 
+        # ── Inbound webhooks (e.g. TicketMaster) ──────────────────────────
+        # Systems allowed to open tasks via POST /api/webhooks/tickets, each
+        # {name, token, username}. No sources = the endpoint is closed.
+        self.WEBHOOK_SOURCES = (data.get("webhooks") or {}).get("sources") or []
+
 settings = Settings()

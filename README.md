@@ -75,6 +75,79 @@ docker compose ps
 docker compose logs -f kairos
 ```
 
+## Pushing tasks from other applications
+
+Set `api_key.key` to a long random value and `api_key.username` to an active
+Kairos user, then restart. Requests act as that user, so add it as a
+**member** of every project that should receive tasks.
+
+```bash
+curl -X POST http://<kairos-host>/api/tasks/push \
+  -H "X-API-Key: <api_key.key>" \
+  -H "Content-Type: application/json" \
+  -d '{"project_name": "My project", "task_name": "Fix login", "priority": "high", "description": "Optional"}'
+```
+
+- `project_name` (required) — case-insensitive; archived projects are ignored
+- `task_name` (required)
+- `priority` (required) — `low`, `medium`, `high` or `critical`
+- `description` (optional)
+
+The task is created with status `new`, and the response (201) is the full
+task, including its `id`. Errors: 400 invalid priority or empty name, 401 bad
+key, 403 the user's role can't create tasks, 404 project not found or not
+accessible, 409 several projects share the name, 422 missing field.
+
+## Receiving tickets from TicketMaster
+
+TicketMaster's "Send to Kairos" button posts to `/api/webhooks/tickets`, which
+opens a task with status `new`.
+
+1. Generate a token (at least 32 characters; shorter ones are ignored):
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+
+2. Add the source to the Kairos config and restart. `username` is an active
+   Kairos user; add it as a **member** of every project that should receive
+   tickets.
+
+   ```yaml
+   webhooks:
+     sources:
+       - name: ticketmaster
+         token: "<the token>"
+         username: "svc_ticketmaster"
+   ```
+
+3. In TicketMaster's `config.yaml`, use the same token and restart:
+
+   ```yaml
+   webhooks:
+     outbound:
+       name: Kairos
+       url: "http://<kairos-host>:8000/api/webhooks/tickets"
+       token: "<the token>"
+       projects:            # optional; Kairos project names
+         - "Infrastructure"
+   ```
+
+Any other system can call it too; give each its own entry and token:
+
+```bash
+curl -X POST http://<kairos-host>:8000/api/webhooks/tickets \
+  -H "Authorization: Bearer <the token>" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Switch down", "description": "No ping", "priority": "high", "project_name": "Infrastructure"}'
+```
+
+Success is 201 with `{"id", "project_id"}`. `description` and `priority`
+(default `medium`) are optional. Errors: 400 invalid priority or empty title,
+401 bad token, 403 the user's role can't create tasks, 404 project not found or
+not accessible, 409 several projects share the name, 422 missing field, 503 the
+source's user is missing or inactive. Calls are not de-duplicated.
+
 ## Running on Windows (NSSM)
 
 Kairos also runs as a native Windows service via [NSSM](https://nssm.cc/),
