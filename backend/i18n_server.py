@@ -15,7 +15,7 @@ HE = {
         "הודעה זו נשלחה מ־{app}. הגב במשימה כדי לשמור את השיחה במקום אחד.",
     # field labels
     "Task": "משימה", "Project": "פרויקט", "Priority": "עדיפות", "Assigned by": "הוקצתה על ידי",
-    "Due": "יעד", "Updated by": "עודכן על ידי", "Change": "שינוי", "Added by": "נוסף על ידי",
+    "Due Date": "תאריך יעד", "Updated by": "עודכן על ידי", "Change": "שינוי", "Added by": "נוסף על ידי",
     "System": "המערכת",
     # assigned
     "Task Assigned to You": "הוקצתה לך משימה",

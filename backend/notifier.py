@@ -131,7 +131,7 @@ def notify_task_assigned(db: DbConn, task_id: int):
                 + _row(tx(lang, "Project"), row["project_name"])
                 + _row(tx(lang, "Priority"), prio_label(lang, row["priority"]))
                 + _row(tx(lang, "Assigned by"), row["reporter_name"] or tx(lang, "System"))
-                + (_row(tx(lang, "Due"), row["due_date"]) if row["due_date"] else ""))
+                + (_row(tx(lang, "Due Date"), row["due_date"]) if row["due_date"] else ""))
         body = (f"<h3 style=\"margin:0 0 16px;color:#0f172a\">{tx(lang, 'You have been assigned a task')}</h3>"
                 f"<table style=\"border-collapse:collapse;width:100%\">{rows}</table>")
         html = _wrap(_email_header(settings.PRIMARY_COLOR, tx(lang, "Task Assigned to You")), body, url, lang)
@@ -232,7 +232,7 @@ def notify_collaborator_added(db: DbConn, task_id: int, collaborator_user_id: in
         rows = (_row(tx(lang, "Task"), row["title"], True, True)
                 + _row(tx(lang, "Project"), row["project_name"])
                 + _row(tx(lang, "Added by"), added_by_name)
-                + (_row(tx(lang, "Due"), row["due_date"]) if row["due_date"] else ""))
+                + (_row(tx(lang, "Due Date"), row["due_date"]) if row["due_date"] else ""))
         body = (f"<h3 style=\"margin:0 0 16px;color:#0f172a\">{tx(lang, 'You were added as a collaborator')}</h3>"
                 f"<table style=\"border-collapse:collapse;width:100%\">{rows}</table>")
         html = _wrap(_email_header(settings.PRIMARY_COLOR, tx(lang, "Added as Collaborator")), body, url, lang)
