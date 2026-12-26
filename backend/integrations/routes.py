@@ -257,6 +257,10 @@ def test_webhook_integration(integration_id: int, db=Depends(get_db), user=Depen
         "id": 0, "title": "Sample task (test payload)", "status": "open",
         "priority": "high", "project_name": "Test project", "assignee_name": "—",
         "due_date": None, "description": "This is a test payload sent from the Integrations admin page.",
+        "event_data": {
+            "actor_name": "Test user", "collaborator_name": "Test collaborator",
+            "subtask_id": 0, "subtask_title": "Sample sub-task", "comment": "Sample comment",
+        },
     }
     body = {}
     for f in integration["body_fields"] or []:

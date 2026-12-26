@@ -25,7 +25,8 @@ import logging
 from contextlib import contextmanager
 
 from taskiq import TaskiqScheduler
-from taskiq_pg.asyncpg import AsyncpgBroker, AsyncpgResultBackend, AsyncpgScheduleSource
+from taskiq.schedule_sources import LabelScheduleSource
+from taskiq_pg.asyncpg import AsyncpgBroker, AsyncpgResultBackend
 from config import settings
 
 log = logging.getLogger("kairos.taskiq_app")
@@ -50,7 +51,9 @@ broker = AsyncpgBroker(dsn=_dsn()).with_result_backend(result_backend)
 
 scheduler = TaskiqScheduler(
     broker=broker,
-    sources=[AsyncpgScheduleSource(dsn=_dsn(), broker=broker)],
+    # Reads the schedule=[...] declared on each @broker.task. taskiq-pg's own
+    # AsyncpgScheduleSource ignores those: it only serves rows in its table.
+    sources=[LabelScheduleSource(broker)],
 )
 
 

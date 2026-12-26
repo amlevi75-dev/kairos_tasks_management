@@ -302,7 +302,7 @@ def init_db():
             id             SERIAL PRIMARY KEY,
             name           TEXT NOT NULL,
             project_id     INTEGER REFERENCES projects(id) ON DELETE CASCADE,  -- NULL = applies to all projects
-            trigger_event  TEXT NOT NULL CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue')),
+            trigger_event  TEXT NOT NULL CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue','collaborator_added','subtask_added','comment_added')),
             conditions     JSONB NOT NULL DEFAULT '{"op":"AND","conditions":[]}'::jsonb,
             enabled        BOOLEAN NOT NULL DEFAULT true,
             dry_run        BOOLEAN NOT NULL DEFAULT false,
@@ -594,6 +594,11 @@ def init_db():
         ALTER TABLE automation_actions DROP CONSTRAINT IF EXISTS automation_actions_action_type_check;
         ALTER TABLE automation_actions ADD CONSTRAINT automation_actions_action_type_check
             CHECK (action_type IN ('create_task','send_email','add_comment','set_priority','set_status','post_logbook_event','call_webhook'));
+
+        -- Same for the triggers added after the table was first deployed.
+        ALTER TABLE automation_rules DROP CONSTRAINT IF EXISTS automation_rules_trigger_event_check;
+        ALTER TABLE automation_rules ADD CONSTRAINT automation_rules_trigger_event_check
+            CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue','collaborator_added','subtask_added','comment_added'));
         """)
         conn.commit()
     finally:

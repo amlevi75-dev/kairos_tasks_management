@@ -25,7 +25,8 @@ def _notify_nodered_async(task: dict, event: str) -> None:
     """
     threading.Thread(target=notify_nodered, args=(task, event), daemon=True).start()
 
-def _dispatch_automation_event(task: dict, event: str, old_status: str | None = None, new_status: str | None = None) -> None:
+def _dispatch_automation_event(task: dict, event: str, old_status: str | None = None, new_status: str | None = None,
+                               event_data: dict | None = None) -> None:
     """
     Fire the automation rule engine for this task event. Non-blocking —
     schedules the Taskiq publish onto the main event loop (see
@@ -40,7 +41,8 @@ def _dispatch_automation_event(task: dict, event: str, old_status: str | None = 
     from automations.tasks import dispatch_event
     try:
         future = taskiq_app.dispatch(dispatch_event.kiq(
-            event=event, task_id=task["id"], old_status=old_status, new_status=new_status
+            event=event, task_id=task["id"], old_status=old_status, new_status=new_status,
+            event_data=event_data,
         ))
         future.add_done_callback(
             lambda f: f.exception() and log.error(
@@ -389,6 +391,10 @@ def create_task(body: TaskCreate, user=Depends(get_current_user_or_api_key), db:
     result = dict(task_row(db, task_id))
     _notify_nodered_async(result, "task.created")
     _dispatch_automation_event(result, "task_created")
+    if body.parent_task_id:
+        _dispatch_automation_event({"id": body.parent_task_id}, "subtask_added", event_data={
+            "actor_name": user["display_name"], "subtask_id": task_id, "subtask_title": body.title,
+        })
     return result
 
 @router.post("/push", status_code=201)
@@ -487,6 +493,9 @@ def add_comment(task_id: int, body: CommentCreate, user=Depends(get_current_user
     db.execute("INSERT INTO task_comments (task_id, user_id, body) VALUES (%s,%s,%s)",
                (task_id, user["user_id"], body.body))
     db.commit()
+    _dispatch_automation_event(row, "comment_added", event_data={
+        "actor_name": user["display_name"], "comment": body.body,
+    })
 
     # The assignee's "task updated" email should show the comment itself, not
     # just "New comment by X" with no content. Preview length matches the
@@ -691,12 +700,19 @@ def add_collaborator(task_id: int, body: CollaboratorAdd, user=Depends(get_curre
     if body.user_id == row["assignee_id"]:
         raise HTTPException(status_code=400, detail="User is already the assignee")
 
-    db.execute("""
+    added = db.execute("""
         INSERT INTO task_collaborators (task_id, user_id, added_by)
         VALUES (%s,%s,%s)
         ON CONFLICT(task_id, user_id) DO NOTHING
-    """, (task_id, body.user_id, user["user_id"]))
+        RETURNING user_id
+    """, (task_id, body.user_id, user["user_id"])).fetchone()
     db.commit()
+    if added:   # not when they were already a collaborator
+        person = db.execute("SELECT display_name FROM users WHERE id=%s", (body.user_id,)).fetchone()
+        _dispatch_automation_event(row, "collaborator_added", event_data={
+            "actor_name": user["display_name"],
+            "collaborator_id": body.user_id, "collaborator_name": person["display_name"],
+        })
 
     notify_collaborator_added(db, task_id, body.user_id, user["display_name"])
     return {"ok": True}

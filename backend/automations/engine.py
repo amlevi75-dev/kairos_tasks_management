@@ -10,6 +10,9 @@ TRIGGER_EVENTS = {
     "task_created":        {"label": "Task created"},
     "task_status_changed": {"label": "Task status changed"},
     "task_overdue":        {"label": "Task overdue"},
+    "collaborator_added":  {"label": "Collaborator added"},
+    "subtask_added":       {"label": "Sub-task added"},   # runs against the PARENT task
+    "comment_added":       {"label": "Comment added"},
 }
 
 ACTION_TYPES = {
@@ -40,6 +43,11 @@ TEMPLATE_VARIABLES = [
     {"token": "{{old_status}}",          "description": "Previous status — only set on the \"Task status changed\" trigger"},
     {"token": "{{new_status}}",          "description": "New status — only set on the \"Task status changed\" trigger"},
     {"token": "{{days_overdue}}",        "description": "Days past due — only set on the \"Task overdue\" trigger"},
+    {"token": "{{actor_name}}",          "description": "Who added the collaborator, sub-task or comment — only set on those three triggers"},
+    {"token": "{{collaborator_name}}",   "description": "The added collaborator's display name — only set on the \"Collaborator added\" trigger"},
+    {"token": "{{subtask.id}}",          "description": "The new sub-task's id — only set on the \"Sub-task added\" trigger"},
+    {"token": "{{subtask.title}}",       "description": "The new sub-task's title — only set on the \"Sub-task added\" trigger"},
+    {"token": "{{comment}}",             "description": "The comment's text — only set on the \"Comment added\" trigger"},
 ]
 
 # Drives the post_logbook_event action's severity select — same scale the
@@ -62,6 +70,9 @@ CONDITION_FIELDS = {
     "assignee_id":  {"label": "Assignee",     "type": "user"},
     "title":        {"label": "Title",        "type": "text"},
     "days_overdue": {"label": "Days overdue", "type": "number"},  # task_overdue only
+    "collaborator_id": {"label": "Added collaborator", "type": "user"},  # collaborator_added only
+    "subtask_title":   {"label": "Sub-task title",     "type": "text"},  # subtask_added only
+    "comment":         {"label": "Comment text",       "type": "text"},  # comment_added only
 }
 
 OPERATORS = {
@@ -89,13 +100,21 @@ PRIORITIES = [
 
 # Fixed operator table — deliberately not eval()-based, so a malformed or
 # hostile rule can only fail to match, never execute code.
+def _same(a, b):
+    # The rule editor's <select>s save ids as strings ("5") while the task row
+    # holds integers (5), so an id must match in either form.
+    if isinstance(a, int) and isinstance(b, str):
+        return str(a) == b
+    return a == b
+
+
 def _in(a, b):
-    return a in b if isinstance(b, (list, tuple, set)) else False
+    return any(_same(a, x) for x in b) if isinstance(b, (list, tuple, set)) else False
 
 
 _OPS = {
-    "eq":           lambda a, b: a == b,
-    "neq":          lambda a, b: a != b,
+    "eq":           _same,
+    "neq":          lambda a, b: not _same(a, b),
     "contains":     lambda a, b: isinstance(a, str) and isinstance(b, str) and b.lower() in a.lower(),
     "not_contains": lambda a, b: not (isinstance(a, str) and isinstance(b, str) and b.lower() in a.lower()),
     "in":           _in,
@@ -149,6 +168,10 @@ def build_context(task: dict, event: str, old_status: str | None = None, new_sta
     if event == "task_status_changed":
         ctx["new_status"] = new_status
         ctx["old_status"] = old_status
+    event_data = task.get("event_data") or {}
+    for field in ("collaborator_id", "subtask_title", "comment"):
+        if field in event_data:
+            ctx[field] = event_data[field]
     return ctx
 
 
@@ -171,6 +194,9 @@ def render_template(
     {{task.mapped_priority}}; every other variable is unaffected. Pass the
     mapping that action/integration has configured, if any. A value that
     isn't in the map falls back to the raw Kairos priority unchanged.
+
+    task["event_data"], when present, holds what was added (collaborator,
+    sub-task or comment) — see automations/tasks.py:dispatch_event.
     """
     import datetime
 
@@ -180,6 +206,7 @@ def render_template(
     priority = task.get("priority") or ""
     mapped_priority = (priority_map or {}).get(priority, priority)
     days_overdue = task.get("days_overdue")
+    event_data = task.get("event_data") or {}
 
     values = {
         "task.title":          task.get("title", "") or "",
@@ -195,6 +222,12 @@ def render_template(
         "old_status":          old_status or "",
         "new_status":          new_status or "",
         "days_overdue":        days_overdue if days_overdue is not None else "",
+        "actor_name":          event_data.get("actor_name", ""),
+        "collaborator_name":   event_data.get("collaborator_name", ""),
+        "subtask.id":          event_data.get("subtask_id", ""),
+        "subtask.title":       event_data.get("subtask_title", ""),
+        # Last on purpose: a "{{...}}" typed inside a comment stays as text.
+        "comment":             event_data.get("comment", ""),
     }
 
     out = template

@@ -27,6 +27,7 @@ Send me notifier.py once and I'll fix both call sites together.
 import asyncio
 import json
 import logging
+from html import escape
 
 from taskiq_app import broker, db_session
 from automations.engine import evaluate_condition, build_context, render_template
@@ -35,15 +36,22 @@ log = logging.getLogger("kairos.automations")
 
 
 # ---------------------------------------------------------------------------
-# Dispatch (event-triggered: task_created, task_status_changed)
+# Dispatch (event-triggered: everything except task_overdue)
 # ---------------------------------------------------------------------------
 
 @broker.task
-async def dispatch_event(event: str, task_id: int, old_status: str | None = None, new_status: str | None = None) -> None:
+async def dispatch_event(
+    event: str, task_id: int, old_status: str | None = None, new_status: str | None = None,
+    event_data: dict | None = None,
+) -> None:
+    """event_data: what was added, for collaborator_added / subtask_added /
+    comment_added. Carried on the task dict as task["event_data"], where
+    build_context() and render_template() read it."""
     with db_session() as db:
         task = _load_task(db, task_id)
         if not task:
             return
+        task = {**task, "event_data": event_data}
         ctx = build_context(task, event, old_status=old_status, new_status=new_status)
         rules = _load_candidate_rules(db, event, task["project_id"])
 
@@ -60,7 +68,7 @@ async def dispatch_event(event: str, task_id: int, old_status: str | None = None
             for action in _load_actions(db, rule["id"]):
                 await run_action.kiq(
                     run_id=run_id, action_id=action["id"], task_id=task_id,
-                    old_status=old_status, new_status=new_status,
+                    old_status=old_status, new_status=new_status, event_data=event_data,
                 )
 
 
@@ -105,12 +113,14 @@ async def tick_overdue_rules() -> None:
 async def run_action(
     run_id: int, action_id: int, task_id: int,
     old_status: str | None = None, new_status: str | None = None,
+    event_data: dict | None = None,
 ) -> None:
     with db_session() as db:
         action = _load_action(db, action_id)
         task = _load_task(db, task_id)
         if not action or not task:
             return
+        task = {**task, "event_data": event_data}
         try:
             result = await _execute(db, action, task, run_id, old_status, new_status)
             _append_run_result(db, run_id, {"action_id": action_id, "action_type": action["action_type"], "ok": True, "result": result})
@@ -208,7 +218,9 @@ def _send_email(db, task: dict, cfg: dict, old_status: str | None = None, new_st
         return
 
     subject = render_template(cfg.get("subject_template") or f'Task update: {task["title"]}', task, old_status, new_status)
-    body = render_template(cfg.get("body_template") or "", task, old_status, new_status)
+    # Comment text and names are typed by users and land in an HTML email.
+    event_data = {k: escape(v) if isinstance(v, str) else v for k, v in (task.get("event_data") or {}).items()}
+    body = render_template(cfg.get("body_template") or "", {**task, "event_data": event_data}, old_status, new_status)
     html = f'<p>Hi {assignee["display_name"]},</p><p>{body}</p><p>Task: <b>{task["title"]}</b></p>'
     send_email(assignee["email"], subject, html)
 

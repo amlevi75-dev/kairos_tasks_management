@@ -23,3 +23,9 @@ requests==2.32.3
 # File uploads (task attachments). FastAPI refuses to even register an
 # UploadFile route without it, so the app crashes at start-up if it is missing.
 python-multipart==0.0.20
+
+# Background jobs and automation rules. main.py imports these at start-up.
+# Keep the versions the same as the host's taskiq worker and scheduler, which
+# exchange messages with the web app.
+taskiq==0.13.0
+taskiq-pg[asyncpg]==0.2.0
