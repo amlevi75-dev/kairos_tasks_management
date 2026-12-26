@@ -10,3 +10,8 @@ frontend/skills-lock.json
 
 # Hallmark run log, pre-flight cache and screenshots
 frontend/.hallmark/
+
+# Real settings with passwords: copy config.docker.example.yaml instead
+/backend/config.yaml
+/config.yaml
+/config.docker.yaml
