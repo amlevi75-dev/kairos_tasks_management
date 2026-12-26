@@ -960,6 +960,16 @@ input.input[type="date"], input.input[type="datetime-local"], input.input[type="
 .col-head.is-dragging { opacity: 0.4; }
 .col-head.is-over { background: color-mix(in oklab, var(--color-focus) 14%, var(--color-paper-3)); box-shadow: inset 3px 0 0 0 var(--color-focus); }
 [dir="rtl"] .col-head.is-over { box-shadow: inset -3px 0 0 0 var(--color-focus); }
+.col-resize {
+  position: absolute; inset-block: 0; inset-inline-end: 0; width: 10px;
+  cursor: col-resize; touch-action: none;
+}
+.col-resize::after {
+  content: ""; position: absolute; inset-block: 10px; inset-inline-end: 2px; width: 2px;
+  border-radius: 2px; background: var(--color-rule);
+}
+.col-resize:hover::after, .col-resize:active::after, .col-resize:focus-visible::after { background: var(--color-focus); }
+.col-resize:focus-visible { outline-offset: -2px; }
 .col-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-grip { color: var(--text-muted); opacity: 0.55; transition: opacity var(--dur-micro) var(--ease-snap); }
 .col-head:hover .col-grip, .col-head:focus-visible .col-grip { opacity: 1; }

@@ -1039,6 +1039,8 @@ const SubtaskRow = memo(function SubtaskRow({
     </button>;
 });
 
+const MAX_COL_WIDTH = 1200;
+
 // ── List view — grouped by status, subtasks indented, cells editable ─────────
 //
 // Custom fields render as real columns alongside the base fields. Their
@@ -1144,12 +1146,14 @@ function ListView({
   const allCols = [{
     key: "task",
     label: tr("Task"),
-    width: "minmax(240px,2fr)",
+    width: "var(--col-task, minmax(240px,2fr))",
+    resize: { min: 160, initial: 240 },
     fixed: true
   }, {
     key: "description",
     label: tr("Description"),
-    width: "160px"
+    width: "var(--col-description, 160px)",
+    resize: { min: 100, initial: 160 }
   }, {
     key: "status",
     label: tr("Status"),
@@ -1180,7 +1184,7 @@ function ListView({
     width: "124px"
   }, {
     key: "due",
-    label: tr("Due"),
+    label: tr("Due Date"),
     width: "136px"
   }, ...(stages.length ? [{
     key: "stage",
@@ -1287,11 +1291,64 @@ function ListView({
   };
   const [dragKey, setDragKey] = useState(null);
   const [overKey, setOverKey] = useState(null);
+  // ── Column widths ──
+  // Task and Description can be resized by dragging the end edge of their head
+  // (or arrow keys on it; double-click resets). Widths are CSS variables on the
+  // list, so a drag resizes every row without re-rendering them; the final
+  // width is remembered per project in this browser.
+  const widthKey = `kairos_cols_width_${projectId}`;
+  const [widths, setWidths] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(widthKey)) || {};
+      return Object.fromEntries(Object.entries(saved).filter(([, w]) => Number.isFinite(w)));
+    } catch {
+      return {};
+    }
+  });
+  const groupsRef = useRef(null);
+  const resizing = useRef(null);
+  const saveWidth = (key, width) => {
+    const next = { ...widths };
+    if (width) next[key] = width;else delete next[key];
+    setWidths(next);
+    try {
+      if (Object.keys(next).length) localStorage.setItem(widthKey, JSON.stringify(next));else localStorage.removeItem(widthKey);
+    } catch {}
+  };
+  const clampWidth = (c, w) => Math.round(Math.min(MAX_COL_WIDTH, Math.max(c.resize.min, w)));
+  // Dragging "outwards" widens, which is leftwards in Hebrew.
+  const outward = () => document.documentElement.dir === "rtl" ? -1 : 1;
+  const headWidth = e => e.currentTarget.parentElement.getBoundingClientRect().width;
+  const endResize = () => {
+    const r = resizing.current;
+    resizing.current = null;
+    if (r?.width) saveWidth(r.key, r.width);
+  };
+  const resizeHandle = c => <span className="col-resize" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={tr("Resize {name} column", { name: c.label })} aria-valuemin={c.resize.min} aria-valuemax={MAX_COL_WIDTH} aria-valuenow={widths[c.key] ?? c.resize.initial} title={tr("Drag to change the width, double-click to reset")} onPointerDown={e => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizing.current = { key: c.key, x: e.clientX, from: headWidth(e), width: null };
+  }} onPointerMove={e => {
+    const r = resizing.current;
+    if (!r || e.clientX === r.x && !r.width) return;
+    r.width = clampWidth(c, r.from + (e.clientX - r.x) * outward());
+    groupsRef.current.style.setProperty(`--col-${c.key}`, `${r.width}px`);
+  }} onPointerUp={endResize} onPointerCancel={endResize} onDoubleClick={() => saveWidth(c.key, null)} onKeyDown={e => {
+    if (e.altKey || e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    e.stopPropagation();
+    saveWidth(c.key, clampWidth(c, headWidth(e) + (e.key === "ArrowRight" ? 16 : -16) * outward()));
+  }} />;
   const reorderHint = tr("Drag to reorder columns, or use Alt and the arrow keys");
   const headerRow = <div className="group-cols" role="row" style={{
     gridTemplateColumns: gridCols
   }}>
       {columns.map(c => <div key={c.key} role="columnheader" className={`col-head${c.fixed ? " is-fixed" : ""}${dragKey === c.key ? " is-dragging" : ""}${overKey === c.key && dragKey !== c.key ? " is-over" : ""}`} draggable={!c.fixed} tabIndex={c.fixed ? undefined : 0} title={c.fixed ? c.label : `${c.label}. ${reorderHint}`} aria-description={c.fixed ? undefined : reorderHint} onDragStart={e => {
+      // Pulling the resize edge must not pick the column up.
+      if (resizing.current) {
+        e.preventDefault();
+        return;
+      }
       setDragKey(c.key);
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("text/plain", c.key);
@@ -1317,9 +1374,10 @@ function ListView({
     }}>
           {!c.fixed && <Icon name="grip" size={12} className="col-grip" />}
           <span className="col-label">{c.label}</span>
+          {c.resize && resizeHandle(c)}
         </div>)}
     </div>;
-  return <div className="groups">
+  return <div className="groups" ref={groupsRef} style={Object.fromEntries(Object.entries(widths).map(([k, w]) => [`--col-${k}`, `${w}px`]))}>
       <div className="groups-tools">
         {order.length > 0 && <button type="button" className="link-btn" onClick={() => saveOrder([])}>{tr("Reset column order")}</button>}
         <div className="col-menu" ref={colMenuRef}>

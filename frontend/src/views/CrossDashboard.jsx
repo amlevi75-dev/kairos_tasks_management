@@ -278,7 +278,7 @@ function TaskTable({ tasks, groupBy, groups, labelOf, onOpen }) {
             {groupBy !== "status" && <th scope="col">{tr("Status")}</th>}
             <th scope="col">{tr("Priority")}</th>
             {groupBy !== "assignee" && <th scope="col">{tr("Assignee")}</th>}
-            <th scope="col">{tr("Due")}</th>
+            <th scope="col">{tr("Due Date")}</th>
             <th scope="col">{tr("Completed")}</th>
           </tr></thead>
           <tbody>{list.map(t => {
