@@ -106,15 +106,23 @@ export default function AttachmentPopover({ taskId, count = 0, canEdit = true, o
     setBusy(false);
   };
 
+  const remove = async f => {
+    if (!confirm(`${tr("Delete this attachment?")}\n${f.filename}`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await apiFetch(`/tasks/${taskId}/attachments/${f.id}`, { method: "DELETE" });
+      await refresh();
+    } catch (e) {
+      setError(e.message || tr("Request failed"));
+    }
+    setBusy(false);
+  };
+
   const label = count ? tr(count === 1 ? "1 file" : "{n} files", { n: count })
     : canEdit ? tr("Attach File") : tr("No files attached");
 
-  // The row opens the task on click and on Enter, so nothing in here may
-  // bubble up to it. React sends portal events through the row as well.
-  const stop = e => e.stopPropagation();
-
   const panel = <div ref={boxRef} className="files-pop" role="dialog" aria-label={tr("Files")}
-    onClick={stop} onKeyDown={stop}
     style={{ top: pos.top, left: pos.left, width: W, transform: pos.above ? "translateY(-100%)" : undefined }}>
       <div className="files-pop-head">{tr("Files")}</div>
       {loading && !files.length
@@ -133,6 +141,8 @@ export default function AttachmentPopover({ taskId, count = 0, canEdit = true, o
                     </span>
                   </span>
                 </a>
+                {canEdit && <button type="button" className="icon-btn" disabled={busy} onClick={() => remove(f)}
+                  aria-label={tr("Delete {name}", { name: f.filename })}><Icon name="trash" size={14} /></button>}
               </li>)}
             </ul>}
       {error && <div className="files-pop-error" role="alert">{error}</div>}
@@ -144,7 +154,7 @@ export default function AttachmentPopover({ taskId, count = 0, canEdit = true, o
       </>}
     </div>;
 
-  return <div className="files-cell" onClick={stop} onKeyDown={stop}>
+  return <div className="files-cell">
     <button ref={btnRef} type="button" className={`files-btn${count ? " has-files" : ""}`}
       title={label} aria-label={label} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(o => !o)}>
       <Icon name="paperclip" size={14} />{count > 0 && <span className="num">{count}</span>}

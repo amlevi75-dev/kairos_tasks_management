@@ -1,7 +1,6 @@
 import { tr, trVal } from "../i18n";
 import { useState, useEffect } from "react";
 import { apiFetch, useAuth, notifyProjectsChanged } from "../App";
-import TaskModal from "../components/TaskModal";
 import FieldBuilder from "../components/FieldBuilder";
 import { SIG, tint, STATUS_COLORS, PRIO_COLORS } from "../signals";
 import Icon from "../components/Icon";

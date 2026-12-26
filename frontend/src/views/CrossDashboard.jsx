@@ -4,7 +4,6 @@ import { apiFetch, fmtDate } from "../App";
 import { SIG, STATUS_COLORS, PRIO_COLORS } from "../signals";
 import DateInput from "../components/DateInput";
 import Icon from "../components/Icon";
-import TaskModal from "../components/TaskModal";
 
 // Cross-project dashboard for project owners. The server limits every answer
 // to projects the user owns; this screen only chooses what to ask for.
@@ -38,16 +37,21 @@ function doneRange(cfg) {
   }
 }
 
-export default function CrossDashboard() {
+// Opening a task leaves this screen, so the filters are kept for the tab's
+// session: coming back shows the same tasks.
+const KEEP = "kairos_xd";
+const kept = () => {
+  try { return JSON.parse(sessionStorage.getItem(KEEP)) || {}; } catch { return {}; }
+};
+
+export default function CrossDashboard({ navigate }) {
   const [options, setOptions]     = useState(null);
   const [saved, setSaved]         = useState([]);
-  const [activeId, setActiveId]   = useState(null);
-  const [cfg, setCfg]             = useState(DEFAULTS);
+  const [activeId, setActiveId]   = useState(() => kept().activeId ?? null);
+  const [cfg, setCfg]             = useState(() => ({ ...DEFAULTS, ...kept().cfg }));
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
-  const [editing, setEditing]     = useState(null); // { task, categories, readOnly }
 
   const set = patch => setCfg(c => ({ ...c, ...patch }));
 
@@ -55,6 +59,10 @@ export default function CrossDashboard() {
     apiFetch("/dashboards/options").then(setOptions).catch(e => { setError(e.message); setLoading(false); });
     apiFetch("/dashboards").then(setSaved).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ cfg, activeId })); } catch {}
+  }, [cfg, activeId]);
 
   const [from, to] = doneRange(cfg);
   const hasRange = !!(from || to);
@@ -73,7 +81,7 @@ export default function CrossDashboard() {
         .finally(() => { if (!stale) setLoading(false); });
     }, 200);
     return () => { stale = true; clearTimeout(timer); };
-  }, [query, ownsAny, reloadKey]);
+  }, [query, ownsAny]);
 
   const active = saved.find(s => s.id === activeId);
   const dirty = active && JSON.stringify({ ...DEFAULTS, ...active.config }) !== JSON.stringify(cfg);
@@ -105,17 +113,8 @@ export default function CrossDashboard() {
     } catch (e) { setError(e.message); }
   };
 
-  // The full task is loaded before the form opens: the rows here carry no
-  // description, and a form opened without it could save it back empty.
-  const openTask = async row => {
-    try {
-      const [task, categories] = await Promise.all([
-        apiFetch(`/tasks/${row.id}`),
-        apiFetch(`/projects/${row.project_id}/categories`).catch(() => []),
-      ]);
-      setEditing({ task, categories });
-    } catch (e) { setError(e.message); }
-  };
+  // A task is managed from its row in the project's list.
+  const openTask = row => navigate({ name: "project", params: { projectId: row.project_id, taskId: row.id } });
 
   if (options && !ownsAny) return <div className="dash">
     <header className="dash-head"><h1 className="dash-title">{tr("Cross-project dashboard")}</h1></header>
@@ -209,10 +208,6 @@ export default function CrossDashboard() {
           : <TaskTable tasks={data.tasks} groupBy={cfg.group_by} groups={data.breakdown[cfg.group_by]} labelOf={g => labelFor(cfg.group_by, g)} onOpen={openTask} />}
       </section>
     </div>}
-
-    {editing && <TaskModal task={editing.task} projectId={editing.task.project_id} projectCategories={editing.categories}
-      onSave={() => { setEditing(null); setReloadKey(k => k + 1); }}
-      onClose={() => { setEditing(null); setReloadKey(k => k + 1); }} />}
   </div>;
 }
 

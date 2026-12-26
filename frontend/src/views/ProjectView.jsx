@@ -1,8 +1,7 @@
 import { tr, trVal } from "../i18n";
-import { useState, useEffect, useRef, memo } from "react";
+import { useState, useEffect, useRef, useCallback, memo } from "react";
 import GanttView from "../components/GanttView";
 import { apiFetch, useAuth, fmtDate, isRTL, notifyProjectsChanged } from "../App";
-import TaskModal from "../components/TaskModal";
 import TaskCard from "../components/TaskCard";
 import TrashPanel from "../components/TrashPanel";
 import FieldBuilder from "../components/FieldBuilder";
@@ -11,6 +10,8 @@ import InlineEdit from "../components/InlineEdit";
 import CommentPopover from "../components/CommentPopover";
 import AttachmentPopover from "../components/AttachmentPopover";
 import CollaboratorPopover from "../components/CollaboratorPopover";
+import DependencyPopover from "../components/DependencyPopover";
+import DescriptionPopover from "../components/DescriptionPopover";
 import { SIG, tint, PRIO_COLORS, STATUS_COLORS, prioColor, statusColor } from "../signals";
 import DateInput from "../components/DateInput";
 import { CampaignTabs, CampaignOverview, StageHeader, StageSide, CampaignFiles, CampaignAnalysis } from "./Campaign";
@@ -55,6 +56,7 @@ function stripHtml(html) {
 export default function ProjectView({
   projectId,
   tab: tabParam,
+  taskId,
   navigate
 }) {
   const {
@@ -65,8 +67,8 @@ export default function ProjectView({
   const [subtaskMap, setSubtaskMap] = useState({}); // parentId → [subtasks]
   const [view, setView] = useState("list"); // list is the default view
   const [groupBy, setGroupBy] = useState("status"); // list view grouping
-  const [showNewTask, setShowNewTask] = useState(false);
-  const [editTask, setEditTask] = useState(null);
+  const [composing, setComposing] = useState(false); // "+ Task" asked the list to open its add row
+  const [focus, setFocus] = useState(null); // { id } of the task whose row the list should show
   const [filterStatus, setFilterStatus] = useState("");
   const [filterAssignee, setFilterAssignee] = useState("");
   const [members, setMembers] = useState([]);
@@ -177,10 +179,7 @@ export default function ProjectView({
   // Keeps the board/list in sync with changes an automation rule makes
   // elsewhere (set_status/set_priority/create_task/add_comment, ...)
   // without the user refreshing the page. Unlike load(), a failure here
-  // never navigates away — it's a background tick, not the initial load —
-  // and it skips the dependency fetch (only needed for Gantt arrows, and
-  // not something automations touch), so it stays cheap even on a project
-  // with many tasks.
+  // never navigates away — it's a background tick, not the initial load.
   //
   // This is safe to just overwrite state with: every row (board card, list
   // row, InlineEdit cell) is keyed by task id, so React reconciles props
@@ -196,18 +195,19 @@ export default function ProjectView({
   // 6000ms so tabs opened around the same time don't poll in lockstep.
   useEffect(() => {
     const intervalId = setInterval(() => {
-      Promise.all([apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`), apiFetch(`/tasks/field-values/bulk?project_id=${projectId}`)]).then(([parentTasks, allTasks, fv]) => {
+      Promise.all([apiFetch(`/tasks?project_id=${projectId}&parent_only=true`), apiFetch(`/tasks?project_id=${projectId}&parent_only=false`), apiFetch(`/tasks/field-values/bulk?project_id=${projectId}`), apiFetch(`/tasks/dependencies/bulk?project_id=${projectId}`)]).then(([parentTasks, allTasks, fv, deps]) => {
         const mergedAll = reconcileTasks(allTasks);
         const mergedById = {};
         mergedAll.forEach(t => { mergedById[t.id] = t; });
         setTasks(parentTasks.map(t => mergedById[t.id] || t));
         setSubtaskMap(buildSubtaskMap(mergedAll));
         setFieldValues(fv);
+        setDependencies(deps);
       }).catch(() => {});
     }, 6000 + Math.floor(Math.random() * 1000) - 500);
     return () => clearInterval(intervalId);
   }, [projectId]);
-  const tab = isCampaign ? tabParam || "overview" : null;
+  const tab = isCampaign ? tabParam || (taskId ? "all" : "overview") : null;
   const setTab = next => navigate({ name: "project", params: { projectId, tab: next === "overview" ? undefined : next } });
   const activeStage = tab && campaign?.stages.find(s => `s${s.id}` === tab) || null;
   // Tabs that show tasks through the board, list and Gantt.
@@ -231,10 +231,53 @@ export default function ProjectView({
     acc[s.key] = filteredTasks.filter(t => t.status === s.key);
     return acc;
   }, {});
-  const onTaskSaved = () => {
-    load();
-    setShowNewTask(false);
-    setEditTask(null);
+  // Tasks are managed in the list. The board, the Gantt and the campaign
+  // overview send a click here; so does a link to one task.
+  const clearFilters = () => {
+    setFilterStatus("");
+    setFilterAssignee("");
+    setFilterCategory("");
+    setFieldFilters({});
+    setHideDone(false);
+    setActiveViewId(null);
+  };
+  const showList = () => {
+    setView("list");
+    // Coming from a tab without tasks, the filters are out of sight.
+    if (!showsTasks) {
+      clearFilters();
+      setTab("all");
+    }
+  };
+  // One function for the life of the page, so the memoized cards that get it
+  // don't redraw on every poll; the ref gives it the current state.
+  const focusTaskRef = useRef(null);
+  focusTaskRef.current = task => {
+    showList();
+    setFocus({ id: task.id });
+  };
+  const focusTask = useCallback(task => focusTaskRef.current(task), []);
+  useEffect(() => {
+    if (!taskId) return;
+    clearFilters();
+    setView("list");
+    setFocus({ id: taskId });
+  }, [projectId, taskId]);
+  const startNewTask = () => {
+    showList();
+    setGroupBy("status"); // the first group is then "New", where a task starts
+    setComposing(true);
+  };
+  const reloadDependencies = () => apiFetch(`/tasks/dependencies/bulk?project_id=${projectId}`).then(setDependencies).catch(() => {});
+  const onDeleteTask = async task => {
+    if (!confirm(`${tr("Delete this task?")}\n${task.title}`)) return;
+    setNotice("");
+    try {
+      await apiFetch(`/tasks/${task.id}`, { method: "DELETE" });
+      load();
+    } catch (e) {
+      setNotice(e.message || tr("Request failed"));
+    }
   };
 
   // Inline edits patch local state rather than reloading the whole project,
@@ -458,7 +501,7 @@ export default function ProjectView({
               projectId
             }
           })} title={tr("Analytics")}><Icon name="chart" size={14} /> {tr("Analytics")}</button>
-            {!readOnly && <button className="btn btn-primary btn-sm" onClick={() => setShowNewTask(true)}><Icon name="plus" size={14} /> {tr("Task")}</button>}
+            {!readOnly && <button className="btn btn-primary btn-sm" onClick={startNewTask}><Icon name="plus" size={14} /> {tr("Task")}</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setShowTrash(true)} title={tr("Trash")} aria-label={tr("Trash")}><Icon name="trash" size={14} /></button>
           </div>
         </div>
@@ -550,22 +593,18 @@ export default function ProjectView({
 
       {/* ── Content ── */}
       <div className="pv-body">
-        {isCampaign && campaign && tab === "overview" && <CampaignOverview campaign={campaign} tasks={tasks} isOwner={isOwner} canEdit={!readOnly} onTab={setTab} onEdit={setEditTask} onMoveTask={onMoveToStage} onEditStages={() => setCampaignModal("stages")} onEditStatus={() => setCampaignModal("status")} />}
+        {isCampaign && campaign && tab === "overview" && <CampaignOverview campaign={campaign} tasks={tasks} isOwner={isOwner} canEdit={!readOnly} onTab={setTab} onEdit={focusTask} onMoveTask={onMoveToStage} onEditStages={() => setCampaignModal("stages")} onEditStatus={() => setCampaignModal("status")} />}
         {tab === "files" && !isLight && <CampaignFiles projectId={projectId} />}
         {tab === "analysis" && campaign && !isLight && <CampaignAnalysis projectId={projectId} stages={campaign.stages} onFull={() => navigate({ name: "project-analytics", params: { projectId } })} />}
         {isCampaign && campaign && !showsTasks && !["overview", "files", "analysis"].includes(tab) && <p className="xd-empty">{tr("This stage no longer exists.")}</p>}
         {activeStage && <StageHeader key={activeStage.id} stage={activeStage} isOwner={isOwner} canEdit={!readOnly} onChanged={loadCampaign} onEditStages={() => setCampaignModal("stages")} />}
         {showsTasks && <div className={activeStage ? "stage-body" : undefined}>
-        {view === "board" ? <BoardView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} onDrop={onDrop} canDrag={!readOnly} /> : view === "gantt" ? <GanttView tasks={filteredTasks} subtaskMap={subtaskMap} dependencies={dependencies} onEdit={setEditTask} /> : <ListView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={setEditTask} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={!readOnly} projectId={projectId} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onQuickCreate={onQuickCreate} groupBy={effectiveGroup} stages={campaign?.stages} onAddSubtask={onAddSubtask} />}
+        {view === "board" ? <BoardView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} onEdit={focusTask} onDrop={onDrop} canDrag={!readOnly} /> : view === "gantt" ? <GanttView tasks={filteredTasks} subtaskMap={subtaskMap} dependencies={dependencies} onEdit={focusTask} /> : <ListView statuses={STATUSES} tasksByStatus={tasksByStatus} subtaskMap={subtaskMap} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={!readOnly} projectId={projectId} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onQuickCreate={onQuickCreate} groupBy={effectiveGroup} stages={campaign?.stages} onAddSubtask={onAddSubtask} tasks={tasks} dependencies={dependencies} onDependenciesChanged={reloadDependencies} onDelete={onDeleteTask} focus={focus} onFocused={() => setFocus(null)} composing={composing} onComposed={() => setComposing(false)} />}
         {activeStage && <StageSide key={activeStage.id} projectId={projectId} stage={activeStage} isOwner={isOwner} canEdit={!readOnly} showFiles={!isLight} onChanged={loadCampaign} onTab={setTab} />}
         </div>}
       </div>
 
       {/* ── Modals ── */}
-      {(showNewTask || editTask) && <TaskModal readOnly={readOnly} task={editTask} projectId={projectId} projectMembers={members} projectCategories={categories} defaultStageId={activeStage?.id} onSave={onTaskSaved} onClose={() => {
-      setShowNewTask(false);
-      setEditTask(null);
-    }} />}
       {campaignModal === "stages" && campaign && <StagesModal projectId={projectId} stages={campaign.stages} members={members} onClose={() => setCampaignModal(null)} onSaved={() => {
       setCampaignModal(null);
       load();
@@ -977,7 +1016,7 @@ function BoardView({
 
 // ── Subtask row (compact card) ─────────────────────────────────────────────────
 // Memoized for the same reason as TaskCard above: `onEdit` is a stable
-// setState reference, so a subtask whose fields are unchanged (same object
+// reference, so a subtask whose fields are unchanged (same object
 // reference, thanks to reconcileTasks()) skips re-rendering on each poll.
 const SubtaskRow = memo(function SubtaskRow({
   task,
@@ -1010,7 +1049,6 @@ function ListView({
   statuses,
   tasksByStatus,
   subtaskMap,
-  onEdit,
   members = [],
   categories = [],
   customFields = [],
@@ -1023,9 +1061,27 @@ function ListView({
   groupBy = "status",
   stages = [],
   onAddSubtask,
-  projectId
+  projectId,
+  tasks = [],
+  dependencies = [],
+  onDependenciesChanged,
+  onDelete,
+  focus,
+  onFocused,
+  composing,
+  onComposed
 }) {
   const [collapsed, setCollapsed] = useState({});
+  // Every task of the project (not only the filtered ones), for naming and
+  // choosing dependencies; and each task's links in both directions.
+  const taskById = {};
+  [...tasks, ...Object.values(subtaskMap).flat()].forEach(t => { taskById[t.id] = t; });
+  const linksOf = {};
+  dependencies.forEach(d => {
+    (linksOf[d.task_id] ||= { out: [], into: [] }).out.push(d);
+    (linksOf[d.depends_on_id] ||= { out: [], into: [] }).into.push(d);
+  });
+  const rowExtras = { stages, taskById, linksOf, onDependenciesChanged, onDelete, focus, onFocused };
   const toggle = key => setCollapsed(c => ({
     ...c,
     [key]: !c[key]
@@ -1073,6 +1129,14 @@ function ListView({
     }
   }));
 
+  // The row to show, or the add row, may sit in a collapsed group.
+  const composeKey = canEdit ? groups[0]?.key : null;
+  const focusTop = focus && (taskById[focus.id]?.parent_task_id || focus.id);
+  const openKey = composing ? composeKey : focusTop && groups.find(g => g.tasks.some(t => t.id === focusTop))?.key;
+  useEffect(() => {
+    if (openKey) setCollapsed(c => c[openKey] ? { ...c, [openKey]: false } : c);
+  }, [openKey]);
+
   // ── Columns ──────────────────────────────────────────────────────────────
   // Task is pinned first; every other column can be dragged to a new place
   // (or moved with Alt + arrow keys). The order is remembered per project in
@@ -1082,6 +1146,10 @@ function ListView({
     label: tr("Task"),
     width: "minmax(240px,2fr)",
     fixed: true
+  }, {
+    key: "description",
+    label: tr("Description"),
+    width: "160px"
   }, {
     key: "status",
     label: tr("Status"),
@@ -1099,6 +1167,10 @@ function ListView({
     label: tr("Collaborators"),
     width: "152px"
   }, {
+    key: "dependencies",
+    label: tr("Dependencies"),
+    width: "168px"
+  }, {
     key: "requester",
     label: tr("Requester"),
     width: "140px"
@@ -1110,7 +1182,11 @@ function ListView({
     key: "due",
     label: tr("Due"),
     width: "136px"
-  }, ...(categories.length ? [{
+  }, ...(stages.length ? [{
+    key: "stage",
+    label: tr("Stage"),
+    width: "128px"
+  }] : []), ...(categories.length ? [{
     key: "category",
     label: tr("Category"),
     width: "128px"
@@ -1285,8 +1361,8 @@ function ListView({
                 <div className="group-table" role="table" aria-label={s.label}>
                   {headerRow}
                   {list.length === 0 && <div className="group-empty">{tr("No tasks")}</div>}
-                  {list.map(t => <TaskRowGroup key={t.id} task={t} subtasks={subtaskMap[t.id] || []} onEdit={onEdit} gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtask={onAddSubtask} />)}
-                  {canEdit && !(groupBy === "status" && s.key === "done") && <QuickAddRow preset={s.preset} groupLabel={s.label} gridCols={gridCols} onCreate={onQuickCreate} />}
+                  {list.map(t => <TaskRowGroup key={t.id} task={t} subtasks={subtaskMap[t.id] || []} gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtask={onAddSubtask} {...rowExtras} />)}
+                  {canEdit && !(groupBy === "status" && s.key === "done") && <QuickAddRow preset={s.preset} groupLabel={s.label} gridCols={gridCols} onCreate={onQuickCreate} autoOpen={composing && s.key === composeKey} onOpened={onComposed} />}
                 </div>
               </div>}
           </section>;
@@ -1295,7 +1371,6 @@ function ListView({
 }
 function ListRow({
   task: t,
-  onEdit,
   indent,
   gridCols,
   columns = [],
@@ -1310,8 +1385,27 @@ function ListRow({
   onAddSubtaskClick,
   subtaskCount = 0,
   subtasksExpanded = true,
-  onToggleSubtasks
+  onToggleSubtasks,
+  stages = [],
+  taskById = {},
+  linksOf = {},
+  onDependenciesChanged,
+  onDelete,
+  focus,
+  onFocused
 }) {
+  const rowRef = useRef(null);
+  const wanted = focus?.id === t.id;
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!wanted || !el) return;
+    el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+    // A short flash, so the eye finds the row.
+    el.animate?.([{ boxShadow: "inset 0 0 0 100vmax color-mix(in oklab, var(--color-focus) 22%, transparent)" }, { boxShadow: "inset 0 0 0 100vmax transparent" }], { duration: 1800, easing: "ease-out" });
+    onFocused?.();
+  }, [wanted]);
+  const description = stripHtml(t.description).trim();
   const pc = PRIO_COLORS[t.priority] || SIG.blue;
   const vals = fieldValues[String(t.id)] || {};
 
@@ -1354,12 +1448,22 @@ function ListRow({
         onAddSubtaskClick();
       }} title={tr("Add a subtask")} aria-label={tr("Add a subtask")} className="row-add-sub"><Icon name="plus" size={12} /></button>}
         <div className="list-title-text">
-          <InlineEdit value={t.title} readOnly={!canEdit} onSave={v => saveTask("title", v)} title={stripHtml(t.description) || t.title} rtl={titleRtl} align="start" render={v => <>
+          <InlineEdit value={t.title} readOnly={!canEdit} onSave={v => saveTask("title", v)} title={t.title} rtl={titleRtl} align="start" render={v => <>
                 <span className={`list-title-label${t.status === "done" ? " is-done" : ""}`}>{v}</span>
                 {!indent && subtaskCount > 0 && <span className="chip chip-quiet num">{subtaskCount}</span>}
               </>} />
         </div>
+        {canEdit && <button type="button" className="row-delete" onClick={() => onDelete?.(t)} title={tr("Delete")} aria-label={tr("Delete {name}", { name: t.title })}><Icon name="trash" size={13} /></button>}
       </div>,
+    description: <DescriptionPopover value={t.description} preview={description} canEdit={canEdit} onSave={v => saveTask("description", v)} />,
+    dependencies: <DependencyPopover taskId={t.id} links={linksOf[t.id]} taskById={taskById} canEdit={canEdit} onChanged={onDependenciesChanged} />,
+    // A subtask follows its parent's stage; a task always has one.
+    stage: indent ? <span className="cell-quiet">–</span> : <InlineEdit type="select" value={t.stage_id != null ? String(t.stage_id) : ""} readOnly={!canEdit} options={stages.map(s => ({
+      value: String(s.id),
+      label: s.name
+    }))} onSave={async v => {
+      if (v) await saveTask("stage_id", Number(v));
+    }} render={() => stages.find(s => s.id === t.stage_id)?.name || <span className="cell-quiet">–</span>} />,
     status: <InlineEdit type="select" value={t.status} readOnly={!canEdit} options={STATUSES.map(s => ({
       value: s.key,
       label: trVal("status", s.key, s.label)
@@ -1418,16 +1522,8 @@ function ListRow({
       "--c": optionColor(opts, v)
     }}>{v}</span> : <span className="cell-quiet">–</span> : undefined} />;
   });
-  return <div onClick={() => onEdit(t)}
-  // The row holds inline editors, so it can't be a <button>; it's
-  // still focusable and opens the task on Enter (when focus is on the row
-  // itself, not on one of its editors).
-  tabIndex={0} aria-label={`${tr("Open task")}: ${t.title}`} onKeyDown={e => {
-    if (e.key === "Enter" && e.target === e.currentTarget) {
-      e.preventDefault();
-      onEdit(t);
-    }
-  }} className={`list-row${indent ? " is-sub" : ""}`} role="row" style={{
+  // Focusable from code only: a link to this task moves focus here.
+  return <div ref={rowRef} tabIndex={-1} className={`list-row${indent ? " is-sub" : ""}`} role="row" style={{
     gridTemplateColumns: gridCols,
     "--prio": pc
   }}>
@@ -1443,9 +1539,18 @@ function QuickAddRow({
   preset = {},
   groupLabel,
   gridCols,
-  onCreate
+  onCreate,
+  autoOpen = false,
+  onOpened
 }) {
   const [active, setActive] = useState(false);
+  // "+ Task" in the page header opens this row.
+  useEffect(() => {
+    if (!autoOpen) return;
+    setActive(true);
+    inputRef.current?.focus();
+    onOpened?.();
+  }, [autoOpen]);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1522,7 +1627,6 @@ function QuickAddRow({
 function TaskRowGroup({
   task,
   subtasks,
-  onEdit,
   gridCols,
   columns,
   members,
@@ -1533,16 +1637,21 @@ function TaskRowGroup({
   onTaskChanged,
   onFieldChanged,
   onCommentPosted,
-  onAddSubtask
+  onAddSubtask,
+  ...rowExtras
 }) {
   const [adding, setAdding] = useState(false);
   // Expanded by default so existing behaviour is unchanged until a user
   // deliberately collapses a group.
   const [expanded, setExpanded] = useState(true);
+  const focusId = rowExtras.focus?.id;
+  useEffect(() => {
+    if (focusId && subtasks.some(x => x.id === focusId)) setExpanded(true);
+  }, [focusId]);
   return <div>
-      <ListRow task={task} onEdit={onEdit} gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtaskClick={() => setAdding(true)} subtaskCount={subtasks.length} subtasksExpanded={expanded} onToggleSubtasks={() => setExpanded(e => !e)} />
+      <ListRow task={task} {...rowExtras} gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} onAddSubtaskClick={() => setAdding(true)} subtaskCount={subtasks.length} subtasksExpanded={expanded} onToggleSubtasks={() => setExpanded(e => !e)} />
 
-      {expanded && subtasks.map(sub => <ListRow key={sub.id} task={sub} onEdit={onEdit} indent gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} />)}
+      {expanded && subtasks.map(sub => <ListRow key={sub.id} task={sub} {...rowExtras} indent gridCols={gridCols} columns={columns} members={members} categories={categories} customFields={customFields} fieldValues={fieldValues} canEdit={canEdit} onTaskChanged={onTaskChanged} onFieldChanged={onFieldChanged} onCommentPosted={onCommentPosted} />)}
 
       {adding && <SubtaskAddRow parent={task} gridCols={gridCols} onCreate={onAddSubtask} onClose={() => setAdding(false)} />}
     </div>;

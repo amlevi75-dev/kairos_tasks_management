@@ -83,14 +83,11 @@ export default function CollaboratorPopover({ taskId, collaborators = [], member
     : <span className="cell-quiet">–</span>;
   if (!canEdit) return <span className="collab-cell" title={names || undefined}>{text}</span>;
 
-  // The row opens the task on click and on Enter, so nothing in here may
-  // bubble up to it. React sends portal events through the row as well.
-  const stop = e => e.stopPropagation();
   return <>
     <button ref={btnRef} type="button" className="collab-cell" aria-haspopup="dialog" aria-expanded={open}
       title={names || tr("Add collaborators")} aria-label={names ? `${tr("Collaborators")}: ${names}` : tr("Add collaborators")}
-      onClick={e => { stop(e); setOpen(v => !v); }} onKeyDown={stop}>{text}</button>
-    {open && createPortal(<div ref={boxRef} className="files-pop collab-pop" role="dialog" aria-label={tr("Collaborators")} onClick={stop} onKeyDown={stop}
+      onClick={() => setOpen(v => !v)}>{text}</button>
+    {open && createPortal(<div ref={boxRef} className="files-pop collab-pop" role="dialog" aria-label={tr("Collaborators")}
       style={{ top: pos.top, left: pos.left, width: W, transform: pos.above ? "translateY(-100%)" : undefined }}>
       <div className="files-pop-head">{tr("Collaborators")}</div>
       {people.length > 7 && <input className="input input-filter" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={tr("Search people…")} aria-label={tr("Search people…")} />}
