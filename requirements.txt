@@ -1,0 +1,29 @@
+# Kairos backend. Python 3.11 - 3.14, Windows and Linux (x64).
+
+# Web server and API
+fastapi==0.170.8
+uvicorn==0.58.0
+httptools==0.9.0                # faster HTTP parsing; uvicorn picks it up by itself
+pydantic==2.14.4
+anyio==4.17.0
+python-multipart==0.0.37        # file uploads (never imported, but required)
+
+# Database and configuration
+psycopg2-binary==2.9.13
+PyYAML==6.0.5
+
+# Sign-in: AD, local users, AD FS SSO
+ldap3==2.9.1
+pyasn1==0.6.5                   # used by ldap3, which relies on names pyasn1 plans to drop
+bcrypt==4.3.0                   # 5.x rejects passwords over 72 bytes (36 Hebrew letters)
+PyJWT[crypto]==2.15.1           # never install the package called "jwt": it breaks this one
+cryptography==51.0.1
+httpx==0.29.0
+
+# Outgoing calls (Node-RED)
+requests==2.34.2
+
+# Automations and scheduled templates. Keep these two versions together, and
+# never install "taskiq-pg": it overwrites the same folder and breaks both.
+taskiq==0.13.0
+taskiq-postgres[asyncpg]==0.11.1
