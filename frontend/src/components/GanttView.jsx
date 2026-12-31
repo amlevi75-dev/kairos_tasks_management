@@ -411,7 +411,7 @@ export default function GanttView({
               }} /> : null)}
 
                   {/* Task bar */}
-                  {geom && <div onClick={() => onEdit(r)} title={`${r.title}${r.start_date ? tr(" | Start: {date}", { date: fmtDate(r.start_date) }) : ""}` + tr(" | Due: {date}", { date: fmtDate(r.due_date) })} style={{
+                  {geom && <div onClick={() => onEdit(r)} title={`${r.title}${r.start_date ? tr(" | Start: {date}", { date: fmtDate(r.start_date) }) : ""}` + tr(" | Due Date: {date}", { date: fmtDate(r.due_date) })} style={{
                 position: "absolute",
                 top: 6,
                 height: ROW_H - 12,

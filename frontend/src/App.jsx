@@ -26,6 +26,10 @@ const PROJECT_PAGES = ["project", "project-users", "project-analytics"];
 
 function pageFromHash() {
   // A campaign project adds its open tab: #/project/12/files, #/project/12/s7.
+  // #/project/12/task/34 opens the project's list at that task (the form the
+  // notification emails link to).
+  const link = /^#\/project\/(\d+)\/task\/(\d+)\/?$/.exec(window.location.hash || "");
+  if (link) return { name:"project", params:{ projectId:Number(link[1]), taskId:Number(link[2]) } };
   const m = /^#\/([a-z-]+)(?:\/(\d+)(?:\/([a-z0-9]+))?)?\/?$/.exec(window.location.hash || "");
   if (!m || !PAGES.includes(m[1])) return { name:"dashboard", params:{} };
   if (PROJECT_PAGES.includes(m[1])) {
@@ -36,6 +40,7 @@ function pageFromHash() {
 
 function hashFromPage(p) {
   const id = p?.params?.projectId;
+  if (p?.name === "project" && id != null && p.params.taskId) return `#/project/${id}/task/${p.params.taskId}`;
   return PROJECT_PAGES.includes(p?.name) && id != null ? `#/${p.name}/${id}${p.params.tab ? `/${p.params.tab}` : ""}` : `#/${p?.name || "dashboard"}`;
 }
 
@@ -248,11 +253,11 @@ export default function App() {
 
   const renderPage = () => {
     switch (page.name) {
-      case "project":       return <ProjectView  projectId={page.params.projectId} tab={page.params.tab} navigate={setPage} />;
+      case "project":       return <ProjectView  projectId={page.params.projectId} tab={page.params.tab} taskId={page.params.taskId} navigate={setPage} />;
       case "project-users":    return <ProjectUsers    projectId={page.params.projectId} navigate={setPage} />;
       case "project-analytics": return <ProjectAnalytics projectId={page.params.projectId} navigate={setPage} />;
       case "mytasks":       return <MyTasks navigate={setPage} />;
-      case "cross-dashboard": return <CrossDashboard />;
+      case "cross-dashboard": return <CrossDashboard navigate={setPage} />;
       case "portfolio":     return <Portfolio navigate={setPage} />;
       case "campaign-settings": return <CampaignSettings />;
       case "system":        return <System />;
