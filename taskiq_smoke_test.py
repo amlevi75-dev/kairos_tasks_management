@@ -1,8 +1,20 @@
 # taskiq_smoke_test.py
 import asyncio
+import sys
+from pathlib import Path
+from urllib.parse import quote
+
 from taskiq_pg.asyncpg import AsyncpgBroker, AsyncpgResultBackend
 
-dsn = "postgresql://kairos:kairos@localhost:5432/kairos"  # your real Kairos DB creds
+# The connection settings come from backend/config.yaml, like the app's own.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "backend"))
+from config import settings  # noqa: E402
+
+# Quoted, so a password may contain characters such as @ or /.
+dsn = (
+    f"postgresql://{quote(settings.DB_USER, safe='')}:{quote(settings.DB_PASSWORD, safe='')}"
+    f"@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
+)
 
 result_backend = AsyncpgResultBackend(dsn=dsn)
 broker = AsyncpgBroker(dsn=dsn).with_result_backend(result_backend)
