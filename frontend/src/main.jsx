@@ -27,6 +27,18 @@ window.addEventListener("click", e => {
   if (e.target instanceof Element && e.target.classList.contains("modal-overlay")) e.stopPropagation();
 }, true);
 
+// After an upgrade, a tab that was already open asks for screen files that no
+// longer exist. Reload once to pick up the new version; the time check stops a
+// reload loop when the server is simply unreachable.
+window.addEventListener("vite:preloadError", e => {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem("kairos_reloaded") || 0) < 30000) return;
+    sessionStorage.setItem("kairos_reloaded", String(Date.now()));
+  } catch { return; }
+  e.preventDefault();
+  window.location.reload();
+});
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />

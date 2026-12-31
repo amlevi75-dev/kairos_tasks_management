@@ -2,13 +2,13 @@ import { tr, trVal } from "../i18n";
 import { useState, useEffect } from "react";
 import { apiFetch } from "../App";
 import TaskCard from "../components/TaskCard";
-import TaskModal from "../components/TaskModal";
 import Icon from "../components/Icon";
 export default function MyTasks({
   navigate
 }) {
   const [tasks, setTasks] = useState([]);
-  const [editTask, setEditTask] = useState(null);
+  // A task is managed from its row in the project's list.
+  const openTask = t => navigate({ name: "project", params: { projectId: t.project_id, taskId: t.id } });
   const load = () => apiFetch("/tasks/my/assigned").then(setTasks).catch(() => {});
   useEffect(() => {
     load();
@@ -53,7 +53,7 @@ export default function MyTasks({
         flexDirection: "column",
         gap: 8
       }}>
-            {ptasks.map(t => <TaskCard key={t.id} task={t} onEdit={setEditTask} />)}
+            {ptasks.map(t => <TaskCard key={t.id} task={t} onEdit={openTask} />)}
           </div>
         </div>)}
 
@@ -70,10 +70,5 @@ export default function MyTasks({
           <br />
           {tr("No tasks assigned to you")}
         </div>}
-
-      {editTask && <TaskModal task={editTask} projectId={editTask.project_id} members={[]} onSave={() => {
-      load();
-      setEditTask(null);
-    }} onClose={() => setEditTask(null)} />}
     </div>;
 }

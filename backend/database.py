@@ -12,6 +12,9 @@ Design goals for this rewrite:
   - get_db() keeps its exact shape (a generator yielding one connection,
     used via FastAPI's Depends) so route signatures do not change.
 """
+import asyncio
+import time
+
 import psycopg2
 import psycopg2.pool
 import psycopg2.extras
@@ -65,8 +68,33 @@ class _ConnWrapper:
         return self._conn
 
 
+POOL_WAIT_SECONDS = 5
+
+
+def _checkout():
+    """
+    A pooled connection, waiting briefly when all are in use. psycopg2's pool
+    raises at once instead of queueing, so a short burst became HTTP 500s.
+    Never waits on an event loop thread (the Taskiq worker): that would block
+    the very coroutines that have to give a connection back.
+    """
+    try:
+        asyncio.get_running_loop()
+        may_wait = False
+    except RuntimeError:
+        may_wait = True
+    deadline = time.monotonic() + POOL_WAIT_SECONDS
+    while True:
+        try:
+            return _pool.getconn()
+        except psycopg2.pool.PoolError:
+            if _pool.closed or not may_wait or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
 def get_db():
-    conn = _pool.getconn()
+    conn = _checkout()
     try:
         yield _ConnWrapper(conn)
         conn.commit()
@@ -248,6 +276,11 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_task_collab_user   ON task_collaborators(user_id);
         CREATE INDEX IF NOT EXISTS idx_saved_views_lookup ON saved_views(project_id, user_id);
         CREATE INDEX IF NOT EXISTS idx_sessions_user      ON sessions(user_id);
+        -- The task list counts comments per task and is polled every few seconds.
+        CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id);
+        CREATE INDEX IF NOT EXISTS idx_task_deps_blocker  ON task_dependencies(depends_on_id);
+        CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id);
 
         -- UI / email language per user ('en' or 'he')
         ALTER TABLE users ADD COLUMN IF NOT EXISTS language TEXT DEFAULT 'en';
@@ -302,7 +335,7 @@ def init_db():
             id             SERIAL PRIMARY KEY,
             name           TEXT NOT NULL,
             project_id     INTEGER REFERENCES projects(id) ON DELETE CASCADE,  -- NULL = applies to all projects
-            trigger_event  TEXT NOT NULL CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue')),
+            trigger_event  TEXT NOT NULL CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue','collaborator_added','subtask_added','comment_added')),
             conditions     JSONB NOT NULL DEFAULT '{"op":"AND","conditions":[]}'::jsonb,
             enabled        BOOLEAN NOT NULL DEFAULT true,
             dry_run        BOOLEAN NOT NULL DEFAULT false,
@@ -619,6 +652,11 @@ def init_db():
         ALTER TABLE automation_actions DROP CONSTRAINT IF EXISTS automation_actions_action_type_check;
         ALTER TABLE automation_actions ADD CONSTRAINT automation_actions_action_type_check
             CHECK (action_type IN ('create_task','send_email','add_comment','set_priority','set_status','post_logbook_event','call_webhook'));
+
+        -- Same for the triggers added after the table was first deployed.
+        ALTER TABLE automation_rules DROP CONSTRAINT IF EXISTS automation_rules_trigger_event_check;
+        ALTER TABLE automation_rules ADD CONSTRAINT automation_rules_trigger_event_check
+            CHECK (trigger_event IN ('task_created','task_status_changed','task_overdue','collaborator_added','subtask_added','comment_added'));
         """)
         conn.commit()
     finally:

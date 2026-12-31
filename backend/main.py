@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from project_actions.routes import router as project_actions_router
 from automations.routes import router as automations_router
 from integrations.routes import router as logbook_integrations_router
 from integrations.routes import webhook_router as webhook_integrations_router
+from integrations.inbound import router as inbound_webhooks_router
 from dashboards.routes import router as dashboards_router
 from campaigns.routes import router as campaigns_router, portfolio_router, admin_router as campaign_admin_router
 from admin_system.routes import router as system_router
@@ -43,6 +45,25 @@ class UTF8JSONResponse(JSONResponse):
             indent=None,
             separators=(",", ":"),
         ).encode("utf-8")
+
+
+class CompressResponses(GZipMiddleware):
+    """Gzip everything except file downloads, which can be hundreds of MB and
+    are mostly compressed formats already."""
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].endswith("/download"):
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
+class HashedAssets(StaticFiles):
+    """Vite puts a content hash in every asset name, so a file never changes
+    under the same URL and browsers can keep it."""
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 
 @asynccontextmanager
@@ -97,6 +118,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.add_middleware(CompressResponses, minimum_size=1024, compresslevel=5)
+
 app.include_router(auth.router,              prefix="/api/auth",     tags=["auth"])
 app.include_router(sso.router,               prefix="/api/auth",     tags=["sso"])
 app.include_router(views.router,             prefix="/api/projects", tags=["views"])
@@ -111,6 +134,7 @@ app.include_router(project_actions_router,   prefix="/api",          tags=["proj
 app.include_router(automations_router,       prefix="/api",          tags=["automations"])
 app.include_router(logbook_integrations_router, prefix="/api",       tags=["logbook-integrations"])
 app.include_router(webhook_integrations_router, prefix="/api",       tags=["webhook-integrations"])
+app.include_router(inbound_webhooks_router,  prefix="/api",          tags=["inbound-webhooks"])
 app.include_router(dashboards_router,        prefix="/api",          tags=["dashboards"])
 app.include_router(campaigns_router,         prefix="/api",          tags=["campaigns"])
 app.include_router(portfolio_router,         prefix="/api",          tags=["portfolio"])
@@ -139,14 +163,18 @@ STATIC_DIR = Path(__file__).parent / "static"
 if STATIC_DIR.exists():
     assets_dir = STATIC_DIR / "assets"
     if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+        app.mount("/assets", HashedAssets(directory=assets_dir), name="assets")
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
-        # Serve logo SVG directly if requested
-        requested = STATIC_DIR / full_path
-        if requested.exists() and requested.is_file():
-            return FileResponse(str(requested))
+        # Serve logo SVG directly if requested. The path comes from the client:
+        # "../config.yaml" or "/etc/passwd" must never leave the static folder.
+        try:
+            requested = (STATIC_DIR / full_path).resolve()
+            if requested.is_relative_to(STATIC_DIR.resolve()) and requested.is_file():
+                return FileResponse(str(requested))
+        except (OSError, ValueError):   # name too long, null byte
+            pass
         return FileResponse(str(STATIC_DIR / "index.html"))
 else:
     @app.get("/")

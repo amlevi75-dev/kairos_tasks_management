@@ -569,7 +569,6 @@ input[type="time"]::-webkit-calendar-picker-indicator { cursor: pointer; border-
   display: grid; gap: var(--space-sm); align-items: center;
   min-height: 52px; padding: var(--space-xs) var(--space-md) var(--space-xs) var(--space-lg);
   border-bottom: 1px solid var(--color-rule);
-  cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease-snap);
 }
 [dir="rtl"] .list-row { padding: var(--space-xs) var(--space-lg) var(--space-xs) var(--space-md); }
@@ -961,6 +960,16 @@ input.input[type="date"], input.input[type="datetime-local"], input.input[type="
 .col-head.is-dragging { opacity: 0.4; }
 .col-head.is-over { background: color-mix(in oklab, var(--color-focus) 14%, var(--color-paper-3)); box-shadow: inset 3px 0 0 0 var(--color-focus); }
 [dir="rtl"] .col-head.is-over { box-shadow: inset -3px 0 0 0 var(--color-focus); }
+.col-resize {
+  position: absolute; inset-block: 0; inset-inline-end: 0; width: 10px;
+  cursor: col-resize; touch-action: none;
+}
+.col-resize::after {
+  content: ""; position: absolute; inset-block: 10px; inset-inline-end: 2px; width: 2px;
+  border-radius: 2px; background: var(--color-rule);
+}
+.col-resize:hover::after, .col-resize:active::after, .col-resize:focus-visible::after { background: var(--color-focus); }
+.col-resize:focus-visible { outline-offset: -2px; }
 .col-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-grip { color: var(--text-muted); opacity: 0.55; transition: opacity var(--dur-micro) var(--ease-snap); }
 .col-head:hover .col-grip, .col-head:focus-visible .col-grip { opacity: 1; }
@@ -1284,3 +1293,26 @@ button.collab-cell:hover, button.collab-cell[aria-expanded="true"] { background:
 .mail-to-chosen { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
 .mail-to-chosen li { display: inline-flex; align-items: center; gap: 2px; padding-inline-start: var(--space-xs); border-radius: 999px; background: var(--accent-soft); font-size: var(--text-sm); }
 .mail-to-chosen button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; background: none; color: inherit; cursor: pointer; }
+
+/* ── Dependencies, description and delete in the list view ── */
+.dep-open { color: var(--sig-red); flex-shrink: 0; }
+.dep-quiet { color: var(--text-muted); flex-shrink: 0; }
+.dep-pop ul { list-style: none; padding: 0; margin: 0; }
+.dep-pop h3 { font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); margin: 0; }
+.dep-lists { display: flex; flex-direction: column; gap: var(--space-xs); max-height: 170px; overflow-y: auto; }
+.dep-lists li { display: flex; align-items: center; gap: var(--space-xs); min-height: 34px; }
+.dep-name { flex: 1; min-width: 0; font-size: var(--text-sm); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep-pop .chip { flex-shrink: 0; }
+.dep-add { display: flex; flex-direction: column; gap: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--color-rule); }
+.dep-add ul { max-height: 150px; overflow-y: auto; }
+.dep-pick { display: flex; align-items: center; gap: var(--space-xs); width: 100%; min-height: 34px; padding: 0 var(--space-2xs); border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.dep-pick:hover, .dep-pick:focus-visible { background: var(--color-paper-2); }
+.desc-body { max-height: 240px; overflow-y: auto; }
+.files-pop-list li { display: flex; align-items: center; }
+.files-pop-list li a { flex: 1; min-width: 0; }
+.row-delete { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--text-muted); cursor: pointer; }
+.row-delete:hover { color: var(--sig-red); background: color-mix(in oklab, var(--sig-red) 12%, transparent); }
+@media (hover: hover) {
+  .row-delete { opacity: 0; }
+  .list-row:hover .row-delete, .list-row:focus-within .row-delete { opacity: 1; }
+}

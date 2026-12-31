@@ -120,7 +120,7 @@ export default function TaskTemplateEditor({ projectId, template, members, categ
             </select>
           </div>
           <div className="form-group" style={{ flex: 1 }}>
-            <label className="form-label">{tr("Due")}</label>
+            <label className="form-label">{tr("Due Date")}</label>
             <input className="input" type="number" min={0} placeholder={tr("days after creation")}
                    value={form.due_offset_days ?? ""}
                    onChange={(e) => setForm({ ...form, due_offset_days: e.target.value ? Number(e.target.value) : null })} />

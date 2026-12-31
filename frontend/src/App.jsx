@@ -1,19 +1,21 @@
-import { useState, useEffect, createContext, useContext, Fragment } from "react";
+import { useState, useEffect, createContext, useContext, Fragment, lazy, Suspense } from "react";
 import LoginPage    from "./views/LoginPage";
 import Dashboard    from "./views/Dashboard";
-import ProjectView  from "./views/ProjectView";
-import MyTasks      from "./views/MyTasks";
-import AdminUsers   from "./views/AdminUsers";
-import Automations  from "./views/Automations";
-import LogbookIntegrations from "./views/LogbookIntegrations";
-import ProjectUsers   from "./views/ProjectUsers";
-import ProjectAnalytics from "./views/ProjectAnalytics";
-import CrossDashboard from "./views/CrossDashboard";
-import Portfolio    from "./views/Portfolio";
-import System       from "./views/System";
-import CampaignSettings from "./views/CampaignSettings";
 import Layout       from "./components/Layout";
 import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n";
+
+// Screens other than the first one are downloaded when they are opened.
+const ProjectView = lazy(() => import("./views/ProjectView"));
+const MyTasks = lazy(() => import("./views/MyTasks"));
+const AdminUsers = lazy(() => import("./views/AdminUsers"));
+const Automations = lazy(() => import("./views/Automations"));
+const LogbookIntegrations = lazy(() => import("./views/LogbookIntegrations"));
+const ProjectUsers = lazy(() => import("./views/ProjectUsers"));
+const ProjectAnalytics = lazy(() => import("./views/ProjectAnalytics"));
+const CrossDashboard = lazy(() => import("./views/CrossDashboard"));
+const Portfolio = lazy(() => import("./views/Portfolio"));
+const System = lazy(() => import("./views/System"));
+const CampaignSettings = lazy(() => import("./views/CampaignSettings"));
 
 // ── Routing ──────────────────────────────────────────────────────────────────
 // The current screen lives in the URL hash (#/project/12, #/mytasks …) so a
@@ -24,6 +26,10 @@ const PROJECT_PAGES = ["project", "project-users", "project-analytics"];
 
 function pageFromHash() {
   // A campaign project adds its open tab: #/project/12/files, #/project/12/s7.
+  // #/project/12/task/34 opens the project's list at that task (the form the
+  // notification emails link to).
+  const link = /^#\/project\/(\d+)\/task\/(\d+)\/?$/.exec(window.location.hash || "");
+  if (link) return { name:"project", params:{ projectId:Number(link[1]), taskId:Number(link[2]) } };
   const m = /^#\/([a-z-]+)(?:\/(\d+)(?:\/([a-z0-9]+))?)?\/?$/.exec(window.location.hash || "");
   if (!m || !PAGES.includes(m[1])) return { name:"dashboard", params:{} };
   if (PROJECT_PAGES.includes(m[1])) {
@@ -34,6 +40,7 @@ function pageFromHash() {
 
 function hashFromPage(p) {
   const id = p?.params?.projectId;
+  if (p?.name === "project" && id != null && p.params.taskId) return `#/project/${id}/task/${p.params.taskId}`;
   return PROJECT_PAGES.includes(p?.name) && id != null ? `#/${p.name}/${id}${p.params.tab ? `/${p.params.tab}` : ""}` : `#/${p?.name || "dashboard"}`;
 }
 
@@ -246,11 +253,11 @@ export default function App() {
 
   const renderPage = () => {
     switch (page.name) {
-      case "project":       return <ProjectView  projectId={page.params.projectId} tab={page.params.tab} navigate={setPage} />;
+      case "project":       return <ProjectView  projectId={page.params.projectId} tab={page.params.tab} taskId={page.params.taskId} navigate={setPage} />;
       case "project-users":    return <ProjectUsers    projectId={page.params.projectId} navigate={setPage} />;
       case "project-analytics": return <ProjectAnalytics projectId={page.params.projectId} navigate={setPage} />;
       case "mytasks":       return <MyTasks navigate={setPage} />;
-      case "cross-dashboard": return <CrossDashboard />;
+      case "cross-dashboard": return <CrossDashboard navigate={setPage} />;
       case "portfolio":     return <Portfolio navigate={setPage} />;
       case "campaign-settings": return <CampaignSettings />;
       case "system":        return <System />;
@@ -267,7 +274,7 @@ export default function App() {
         <AuthContext.Provider value={{ user, setUser }}>
           <Fragment key={lang}>
             <Layout navigate={setPage} currentPage={page.name} currentParams={page.params}>
-              {renderPage()}
+              <Suspense fallback={null}>{renderPage()}</Suspense>
             </Layout>
           </Fragment>
         </AuthContext.Provider>
