@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { apiFetch } from "../App";
 import { tr } from "../i18n";
 import Icon from "./Icon";
-import { SIG, tint } from "../signals";
+import { SIG } from "../signals";
 
 const DAY_LABELS = [
   tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun"),
@@ -27,7 +27,7 @@ export default function TaskTemplateEditor({ projectId, template, members, categ
   const [form, setForm] = useState(template ? { ...EMPTY, ...template } : EMPTY);
   const [preview, setPreview] = useState([]);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
 
   const isEdit = Boolean(template && template.id);
 
@@ -64,7 +64,7 @@ export default function TaskTemplateEditor({ projectId, template, members, categ
 
   async function save() {
     setSaving(true);
-    setError("");
+    setError(null);
     try {
       const path = isEdit
         ? `/projects/${projectId}/task-templates/${template.id}`
@@ -79,160 +79,143 @@ export default function TaskTemplateEditor({ projectId, template, members, categ
   }
 
   return (
-    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: 560 }} role="dialog" aria-modal="true">
-        <div className="modal-header">
-          <h2 className="modal-title">{isEdit ? tr("Edit template") : tr("New task template")}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="x" size={16} /></button>
+    <div style={overlayStyle}>
+      <div style={panelStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <h3 style={{ margin: 0 }}>{isEdit ? tr("Edit template") : tr("New task template")}</h3>
+          <button className="btn-ghost btn-sm" onClick={onClose}><Icon name="x" /></button>
         </div>
 
-        <div className="modal-body">
-          {error && (
-            <div style={{ color: SIG.red, fontSize: 13, background: tint(SIG.red, 10), padding: "8px 12px", borderRadius: 6, marginBottom: 12 }}>
-              {error}
-            </div>
-          )}
+        {error && <div style={{ color: SIG.red, marginBottom: 12 }}>{error}</div>}
 
-          <div className="form-group">
-            <label className="form-label">{tr("Template name")}</label>
-            <input className="input" value={form.name}
-                   onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <div className="form-group">
+          <label className="form-label">{tr("Template name")}</label>
+          <input className="input" value={form.name}
+                 onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">{tr("Task title")}</label>
+          <input className="input" value={form.title_template}
+                 placeholder={tr("e.g. Daily backup check — {{date}}")}
+                 onChange={(e) => setForm({ ...form, title_template: e.target.value })} />
+          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+            {tr("Use {{date}} to insert today's date")}
           </div>
+        </div>
 
-          <div className="form-group">
-            <label className="form-label">{tr("Task title")}</label>
-            <input className="input" value={form.title_template}
-                   placeholder={tr("e.g. Daily backup check — {{date}}")}
-                   onChange={(e) => setForm({ ...form, title_template: e.target.value })} />
-            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-              {tr("Use {{date}} to insert today's date (dd-mm-yyyy)")}
-            </div>
+        <div className="form-group">
+          <label className="form-label">{tr("Description")}</label>
+          <textarea className="input" rows={3} value={form.description || ""}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        </div>
+
+        <div style={{ display: "flex", gap: 12 }}>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">{tr("Default assignee")}</label>
+            <select className="input" value={form.default_assignee_id || ""}
+                    onChange={(e) => setForm({ ...form, default_assignee_id: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">{tr("Unassigned")}</option>
+              {(members || []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
           </div>
-
-          <div className="form-group">
-            <label className="form-label">{tr("Description")}</label>
-            <textarea className="input" rows={3} value={form.description || ""}
-                      onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </div>
-
-          <div style={{ display: "flex", gap: 12 }}>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">{tr("Default assignee")}</label>
-              <select className="input" value={form.default_assignee_id || ""}
-                      onChange={(e) => setForm({ ...form, default_assignee_id: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">{tr("Unassigned")}</option>
-                {(members || []).map((m) => <option key={m.id} value={m.id}>{m.display_name || m.name}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">{tr("Priority")}</label>
-              <select className="input" value={form.default_priority || ""}
-                      onChange={(e) => setForm({ ...form, default_priority: e.target.value || null })}>
-                <option value="">{tr("None")}</option>
-                <option value="low">{tr("Low")}</option>
-                <option value="medium">{tr("Medium")}</option>
-                <option value="high">{tr("High")}</option>
-                <option value="critical">{tr("Critical")}</option>
-              </select>
-            </div>
-          </div>
-
-          {categories && categories.length > 0 && (
-            <div className="form-group">
-              <label className="form-label">{tr("Category")}</label>
-              <select className="input" value={form.default_category_id || ""}
-                      onChange={(e) => setForm({ ...form, default_category_id: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">{tr("None")}</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-          )}
-
-          <div className="form-group">
-            <label className="form-label">{tr("Due (days after creation)")}</label>
-            <input className="input" type="number" min={0} style={{ width: 120 }}
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">{tr("Due")}</label>
+            <input className="input" type="number" min={0} placeholder={tr("days after creation")}
                    value={form.due_offset_days ?? ""}
                    onChange={(e) => setForm({ ...form, due_offset_days: e.target.value ? Number(e.target.value) : null })} />
           </div>
+        </div>
 
-          <div style={{ borderTop: "1px solid var(--border)", margin: "16px 0", paddingTop: 14 }}>
-            <label className="form-label">{tr("Schedule")}</label>
-            <div style={{ display: "flex", gap: 8, margin: "8px 0 12px" }}>
-              {["daily", "weekly", "monthly"].map((s) => (
+        <div style={{ borderTop: "1px solid var(--border-soft)", margin: "16px 0", paddingTop: 16 }}>
+          <label className="form-label">{tr("Schedule")}</label>
+          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+            {["daily", "weekly", "monthly"].map((s) => (
+              <button
+                key={s}
+                className="btn btn-sm"
+                style={{
+                  background: form.schedule_type === s ? tint(SIG.blue, 12) : "var(--bg-surface)",
+                  border: `1px solid ${form.schedule_type === s ? SIG.blue : "var(--border-soft)"}`,
+                }}
+                onClick={() => setForm({ ...form, schedule_type: s })}
+              >
+                {s === "daily" ? tr("Daily") : s === "weekly" ? tr("Weekly") : tr("Monthly")}
+              </button>
+            ))}
+          </div>
+
+          {form.schedule_type === "weekly" && (
+            <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+              {DAY_LABELS.map((label, idx) => (
                 <button
-                  key={s}
-                  type="button"
+                  key={idx}
                   className="btn btn-sm"
                   style={{
-                    background: form.schedule_type === s ? tint(SIG.blue, 14) : "var(--bg-elevated)",
-                    border: `1px solid ${form.schedule_type === s ? SIG.blue : "var(--border)"}`,
-                    color: form.schedule_type === s ? "var(--accent-text)" : "var(--text-primary)",
+                    background: (form.days_of_week || []).includes(idx) ? tint(SIG.blue, 12) : "var(--bg-surface)",
+                    border: `1px solid ${(form.days_of_week || []).includes(idx) ? SIG.blue : "var(--border-soft)"}`,
+                    minWidth: 40,
                   }}
-                  onClick={() => setForm({ ...form, schedule_type: s })}
+                  onClick={() => toggleDay(idx)}
                 >
-                  {s === "daily" ? tr("Daily") : s === "weekly" ? tr("Weekly") : tr("Monthly")}
+                  {label}
                 </button>
               ))}
             </div>
+          )}
 
-            {form.schedule_type === "weekly" && (
-              <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-                {DAY_LABELS.map((label, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className="btn btn-sm"
-                    style={{
-                      background: (form.days_of_week || []).includes(idx) ? tint(SIG.blue, 14) : "var(--bg-elevated)",
-                      border: `1px solid ${(form.days_of_week || []).includes(idx) ? SIG.blue : "var(--border)"}`,
-                      minWidth: 40,
-                    }}
-                    onClick={() => toggleDay(idx)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {form.schedule_type === "monthly" && (
-              <div className="form-group">
-                <label className="form-label">{tr("Day of month")}</label>
-                <input className="input" type="number" min={1} max={28} style={{ width: 100 }}
-                       value={form.day_of_month}
-                       onChange={(e) => setForm({ ...form, day_of_month: Number(e.target.value) })} />
-              </div>
-            )}
-
+          {form.schedule_type === "monthly" && (
             <div className="form-group">
-              <label className="form-label">{tr("Time of day")}</label>
-              <input className="input" type="time" style={{ width: 140 }}
-                     value={form.time_of_day}
-                     onChange={(e) => setForm({ ...form, time_of_day: e.target.value })} />
+              <label className="form-label">{tr("Day of month")}</label>
+              <input className="input" type="number" min={1} max={28} style={{ width: 100 }}
+                     value={form.day_of_month}
+                     onChange={(e) => setForm({ ...form, day_of_month: Number(e.target.value) })} />
             </div>
+          )}
 
-            {preview.length > 0 && (
-              <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 8 }}>
-                {tr("Next occurrences:")}{" "}
-                {preview.map((p) => new Date(p).toLocaleString()).join(" · ")}
-              </div>
-            )}
+          <div className="form-group">
+            <label className="form-label">{tr("Time of day")}</label>
+            <input className="input" type="time" style={{ width: 140 }}
+                   value={form.time_of_day}
+                   onChange={(e) => setForm({ ...form, time_of_day: e.target.value })} />
           </div>
 
-          <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14 }}>
-            <input type="checkbox" checked={form.enabled}
-                   onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-            {tr("Enabled")}
-          </label>
+          {preview.length > 0 && (
+            <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 8 }}>
+              {tr("Next occurrences:")}{" "}
+              {preview.map((p) => new Date(p).toLocaleString()).join(" · ")}
+            </div>
+          )}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 24px 20px" }}>
-          <button className="btn btn-ghost" onClick={onClose}>{tr("Cancel")}</button>
-          <button className="btn btn-primary" disabled={saving || !form.name || !form.title_template} onClick={save}>
-            {saving ? tr("Saving…") : tr("Save")}
+        <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+          <input type="checkbox" checked={form.enabled}
+                 onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+          {tr("Enabled")}
+        </label>
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button className="btn-ghost" onClick={onClose}>{tr("Cancel")}</button>
+          <button className="btn-primary" disabled={saving || !form.name || !form.title_template} onClick={save}>
+            {saving ? tr("Saving...") : tr("Save")}
           </button>
         </div>
       </div>
     </div>
   );
 }
+
+function tint(color, pct = 12) {
+  return `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+}
+
+const overlayStyle = {
+  position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)",
+  display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000,
+};
+
+const panelStyle = {
+  background: "var(--bg-base)", border: "1px solid var(--border-soft)",
+  borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow)",
+  width: 520, maxHeight: "85vh", overflowY: "auto", padding: 24,
+};

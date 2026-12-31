@@ -14,13 +14,7 @@ export default function RuleEditor({ rule, meta, onClose, onSaved }) {
   const [form, setForm] = useState(() => rule ? {
     ...rule,
   } : {
-    // Non-admins can't create a global (project_id null) rule — meta.projects
-    // is already filtered server-side to just the projects they own, so
-    // defaulting to the first one keeps the form valid without the user
-    // having to notice and pick it themselves.
-    name: "",
-    project_id: meta.is_admin ? null : (meta.projects || [])[0]?.value ?? null,
-    trigger_event: Object.keys(meta.triggers)[0],
+    name: "", project_id: null, trigger_event: Object.keys(meta.triggers)[0],
     conditions: EMPTY_GROUP, enabled: true, dry_run: false, priority: 100, actions: [],
   });
   const [saving, setSaving] = useState(false);
@@ -101,7 +95,7 @@ export default function RuleEditor({ rule, meta, onClose, onSaved }) {
               <label className="form-label">{tr("Project")}</label>
               <select className="input" value={form.project_id ?? ""}
                 onChange={e => set({ project_id: e.target.value ? Number(e.target.value) : null })}>
-                {meta.is_admin && <option value="">{tr("All projects")}</option>}
+                <option value="">{tr("All projects")}</option>
                 {(meta.projects || []).map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
             </div>

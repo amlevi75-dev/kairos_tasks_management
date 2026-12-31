@@ -58,66 +58,61 @@ export default function TaskTemplates({ projectId, members, categories }) {
 
   return (
     <div>
-      <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>
-        {tr("Templates auto-create a task on a schedule you set.")}
-      </p>
-
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing({})}>
-          <Icon name="plus" size={14} /> {tr("New template")}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <h3 style={{ margin: 0 }}>{tr("Task templates")}</h3>
+        <button className="btn btn-primary btn-sm" onClick={() => setEditing({})}>
+          <Icon name="plus" /> {tr("New template")}
         </button>
       </div>
 
-      {loading && <div style={{ color: "var(--text-muted)", fontSize: 13 }}>{tr("Loading…")}</div>}
+      {loading && <div style={{ color: "var(--text-muted)" }}>{tr("Loading...")}</div>}
 
       {!loading && templates.length === 0 && (
-        <div style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", padding: "10px 0" }}>
-          {tr("No templates yet")}
+        <div style={{ color: "var(--text-muted)" }}>
+          {tr("No templates yet. Templates auto-create a task on a schedule you set.")}
         </div>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        {templates.map((t) => (
-          <div
-            key={t.id}
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "8px 12px", background: "var(--bg-elevated)",
-              borderRadius: 7, border: "1px solid var(--border)",
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{t.name}</div>
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                {scheduleSummary(t)}
-                {t.last_created_at && (
-                  <> · {tr("last created")} {new Date(t.last_created_at).toLocaleString()}</>
-                )}
-              </div>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <button
-                type="button"
-                className="icon-btn"
-                title={t.enabled ? tr("Enabled") : tr("Disabled")}
-                onClick={() => toggle(t)}
-                style={{ color: t.enabled ? SIG.green : "var(--text-muted)" }}
-              >
-                <Icon name={t.enabled ? "check-circle" : "circle"} size={14} />
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" disabled={runningId === t.id} onClick={() => runNow(t)}>
-                {runningId === t.id ? tr("Running…") : tr("Create now")}
-              </button>
-              <button type="button" className="icon-btn" onClick={() => setEditing(t)} aria-label={tr("Edit")}>
-                <Icon name="edit" size={14} />
-              </button>
-              <button type="button" className="icon-btn" onClick={() => remove(t)} aria-label={tr("Delete")} style={{ color: SIG.red }}>
-                <Icon name="trash" size={14} />
-              </button>
+      {templates.map((t) => (
+        <div
+          key={t.id}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            padding: "10px 12px", marginBottom: 8,
+            background: "var(--bg-surface)", border: "1px solid var(--border-soft)",
+            borderRadius: "var(--radius-lg)",
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 600 }}>{t.name}</div>
+            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+              {scheduleSummary(t)}
+              {t.last_created_at && (
+                <> · {tr("last created")} {new Date(t.last_created_at).toLocaleString()}</>
+              )}
             </div>
           </div>
-        ))}
-      </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              className="btn-ghost btn-sm"
+              title={t.enabled ? tr("Enabled") : tr("Disabled")}
+              onClick={() => toggle(t)}
+              style={{ color: t.enabled ? SIG.green : "var(--text-muted)" }}
+            >
+              <Icon name={t.enabled ? "check-circle" : "circle"} />
+            </button>
+            <button className="btn-ghost btn-sm" disabled={runningId === t.id} onClick={() => runNow(t)}>
+              {runningId === t.id ? tr("Running...") : tr("Create now")}
+            </button>
+            <button className="btn-ghost btn-sm" onClick={() => setEditing(t)}>
+              <Icon name="edit" />
+            </button>
+            <button className="btn-ghost btn-sm" onClick={() => remove(t)} style={{ color: SIG.red }}>
+              <Icon name="trash" />
+            </button>
+          </div>
+        </div>
+      ))}
 
       {editing !== null && (
         <TaskTemplateEditor

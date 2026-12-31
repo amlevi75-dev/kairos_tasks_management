@@ -136,6 +136,9 @@ export default function Layout({ children, navigate, currentPage, currentParams 
             {isAdmin && <NavItem label={tr("Campaign settings")} icon="clipboard"
               active={currentPage==="campaign-settings"}
               onClick={()=>navigate({name:"campaign-settings",params:{}})} />}
+            {isAdmin && <NavItem label={tr("System")} icon="shield"
+              active={currentPage==="system"}
+              onClick={()=>navigate({name:"system",params:{}})} />}
           </>}
 
           <SectionLabel>{tr("Projects")}</SectionLabel>

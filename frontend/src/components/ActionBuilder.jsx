@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { tr } from "../i18n";
 import Icon from "./Icon";
 import { SIG, tint } from "../signals";
@@ -63,7 +64,7 @@ export default function ActionBuilder({ actions, meta, onChange }) {
             <select className="input" style={{ flex: 1 }} value={action.action_type}
               onChange={e => setAction(i, { ...action, action_type: e.target.value, config: {} })}>
               {Object.entries(meta.action_types).map(([key, def]) => (
-                <option key={key} value={key}>{tr(def.label)}</option>
+                <option key={key} value={key}>{tr(key === "send_email" ? "Send an email" : def.label)}</option>
               ))}
             </select>
             <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="btn btn-ghost btn-sm" aria-label={tr("Move up")}>
@@ -105,6 +106,51 @@ function VariableHints({ meta }) {
         ))}
       </div>
     </details>
+  );
+}
+
+// Who gets the email: the task's assignee, chosen people, or both. Without
+// chosen people the assignee is the only recipient, so that box stays ticked.
+function EmailRecipients({ cfg, users, onChange }) {
+  const [query, setQuery] = useState("");
+  const ids = cfg.recipient_ids || [];
+  const chosen = new Set(ids);
+  const toAssignee = cfg.to_assignee !== false || !ids.length;
+  const toggle = id => {
+    const next = chosen.has(id) ? ids.filter(x => x !== id) : [...ids, id];
+    onChange({ recipient_ids: next, to_assignee: next.length ? toAssignee : true });
+  };
+  const name = id => users.find(u => u.id === id)?.display_name || tr("Someone who is no longer active");
+  const q = query.trim().toLowerCase();
+  const shown = q ? users.filter(u => (u.display_name || "").toLowerCase().includes(q)) : users;
+  return (
+    <fieldset className="mail-to">
+      <legend className="form-label">{tr("Send to")}</legend>
+      <label className="check">
+        <input type="checkbox" checked={toAssignee} disabled={!ids.length} onChange={e => onChange({ to_assignee: e.target.checked })} />
+        {tr("The task's assignee")}
+      </label>
+      {ids.length > 0 && (
+        <ul className="mail-to-chosen" aria-label={tr("Chosen people")}>
+          {ids.map(id => (
+            <li key={id}>{name(id)}
+              <button type="button" onClick={() => toggle(id)} aria-label={tr("Remove {name}", { name: name(id) })}><Icon name="x" size={11} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <input className="input" type="search" placeholder={tr("Search people to add")} aria-label={tr("Search people to add")}
+        value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} />
+      <div className="mail-to-list">
+        {shown.map(u => (
+          <label key={u.id} className="check">
+            <input type="checkbox" checked={chosen.has(u.id)} onChange={() => toggle(u.id)} /> {u.display_name}
+          </label>
+        ))}
+        {!shown.length && <p className="field-note">{tr("No one matches")}</p>}
+      </div>
+      {ids.length > 0 && <p className="field-note">{tr("Chosen people get this email even if they aren't in the project.")}</p>}
+    </fieldset>
   );
 }
 
@@ -161,9 +207,7 @@ function ActionConfigFields({ action, meta, onChange }) {
     case "send_email":
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            {tr("Sent to the task's current assignee.")}
-          </div>
+          <EmailRecipients cfg={cfg} users={meta.users || []} onChange={set} />
           <input className="input" placeholder={tr("Subject — you can use {{task.title}}, etc.")}
             value={cfg.subject_template || ""} onChange={e => set({ subject_template: e.target.value })} />
           <textarea className="input" rows={2} placeholder={tr("Message")}

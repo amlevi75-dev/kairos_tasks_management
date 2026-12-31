@@ -1,31 +1,29 @@
-fastapi==0.110.0
-uvicorn[standard]==0.29.0
-pydantic==2.6.4
+# Kairos backend. Python 3.11 - 3.14, Windows and Linux (x64).
+
+# Web server and API
+fastapi==0.170.8
+uvicorn==0.58.0
+httptools==0.9.0                # faster HTTP parsing; uvicorn picks it up by itself
+pydantic==2.14.4
+anyio==4.17.0
+python-multipart==0.0.37        # file uploads (never imported, but required)
+
+# Database and configuration
+psycopg2-binary==2.9.13
+PyYAML==6.0.5
+
+# Sign-in: AD, local users, AD FS SSO
 ldap3==2.9.1
-pyyaml==6.0.1
-bcrypt==4.1.3
+pyasn1==0.6.5                   # used by ldap3, which relies on names pyasn1 plans to drop
+bcrypt==4.3.0                   # 5.x rejects passwords over 72 bytes (36 Hebrew letters)
+PyJWT[crypto]==2.15.1           # never install the package called "jwt": it breaks this one
+cryptography==51.0.1
+httpx==0.29.0
 
-# PostgreSQL. psycopg2-binary bundles its own libpq so it needs no system
-# packages — the right choice for most deployments. If you later hit a
-# reason to build from source instead (matching an exact libpq for security
-# policy reasons, for example), swap this one line for plain "psycopg2"
-# and ensure libpq-dev + a C compiler are present at install time.
-psycopg2-binary==2.9.9
+# Outgoing calls (Node-RED)
+requests==2.34.2
 
-# ADFS single sign-on (only needed when sso.enabled is true)
-httpx==0.27.0
-PyJWT==2.8.0
-cryptography==42.0.5
-
-# Node-RED integration (only needed when nodered.enabled is true)
-requests==2.32.3
-
-# File uploads (task attachments). FastAPI refuses to even register an
-# UploadFile route without it, so the app crashes at start-up if it is missing.
-python-multipart==0.0.20
-
-# Background jobs and automation rules. main.py imports these at start-up.
-# Keep the versions the same as the host's taskiq worker and scheduler, which
-# exchange messages with the web app.
+# Automations and scheduled templates. Keep these two versions together, and
+# never install "taskiq-pg": it overwrites the same folder and breaks both.
 taskiq==0.13.0
-taskiq-pg[asyncpg]==0.2.0
+taskiq-postgres[asyncpg]==0.11.1

@@ -195,8 +195,8 @@ async def _execute(db, action: dict, task: dict, run_id: int, old_status: str | 
         return {"created_task_id": row["id"]}
 
     if action_type == "send_email":
-        _send_email(db, task, cfg, old_status, new_status)
-        return {"sent": True}
+        from automations.email_action import send
+        return await asyncio.to_thread(send, db, task, cfg, old_status, new_status)
 
     if action_type == "post_logbook_event":
         return await _post_logbook_event(db, task, cfg, run_id, action["id"], old_status, new_status)

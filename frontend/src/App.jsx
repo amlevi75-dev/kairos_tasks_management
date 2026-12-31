@@ -10,6 +10,7 @@ import ProjectUsers   from "./views/ProjectUsers";
 import ProjectAnalytics from "./views/ProjectAnalytics";
 import CrossDashboard from "./views/CrossDashboard";
 import Portfolio    from "./views/Portfolio";
+import System       from "./views/System";
 import CampaignSettings from "./views/CampaignSettings";
 import Layout       from "./components/Layout";
 import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n";
@@ -18,15 +19,11 @@ import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n"
 // The current screen lives in the URL hash (#/project/12, #/mytasks …) so a
 // refresh, a bookmark or a shared link opens the same screen, and the browser's
 // back/forward buttons move between screens. A hash needs no server routes.
-const PAGES = ["dashboard", "cross-dashboard", "portfolio", "campaign-settings", "mytasks", "admin-users", "automations", "integrations", "project", "project-users", "project-analytics"];
+const PAGES = ["dashboard", "cross-dashboard", "portfolio", "campaign-settings", "system", "mytasks", "admin-users", "automations", "integrations", "project", "project-users", "project-analytics"];
 const PROJECT_PAGES = ["project", "project-users", "project-analytics"];
 
 function pageFromHash() {
   // A campaign project adds its open tab: #/project/12/files, #/project/12/s7.
-  // #/project/12/task/34 opens the project's list at that task (the form the
-  // notification emails link to).
-  const link = /^#\/project\/(\d+)\/task\/(\d+)\/?$/.exec(window.location.hash || "");
-  if (link) return { name:"project", params:{ projectId:Number(link[1]), taskId:Number(link[2]) } };
   const m = /^#\/([a-z-]+)(?:\/(\d+)(?:\/([a-z0-9]+))?)?\/?$/.exec(window.location.hash || "");
   if (!m || !PAGES.includes(m[1])) return { name:"dashboard", params:{} };
   if (PROJECT_PAGES.includes(m[1])) {
@@ -37,7 +34,6 @@ function pageFromHash() {
 
 function hashFromPage(p) {
   const id = p?.params?.projectId;
-  if (p?.name === "project" && id != null && p.params.taskId) return `#/project/${id}/task/${p.params.taskId}`;
   return PROJECT_PAGES.includes(p?.name) && id != null ? `#/${p.name}/${id}${p.params.tab ? `/${p.params.tab}` : ""}` : `#/${p?.name || "dashboard"}`;
 }
 
@@ -250,13 +246,14 @@ export default function App() {
 
   const renderPage = () => {
     switch (page.name) {
-      case "project":       return <ProjectView  projectId={page.params.projectId} tab={page.params.tab} taskId={page.params.taskId} navigate={setPage} />;
+      case "project":       return <ProjectView  projectId={page.params.projectId} tab={page.params.tab} navigate={setPage} />;
       case "project-users":    return <ProjectUsers    projectId={page.params.projectId} navigate={setPage} />;
       case "project-analytics": return <ProjectAnalytics projectId={page.params.projectId} navigate={setPage} />;
       case "mytasks":       return <MyTasks navigate={setPage} />;
-      case "cross-dashboard": return <CrossDashboard navigate={setPage} />;
+      case "cross-dashboard": return <CrossDashboard />;
       case "portfolio":     return <Portfolio navigate={setPage} />;
       case "campaign-settings": return <CampaignSettings />;
+      case "system":        return <System />;
       case "admin-users":   return <AdminUsers />;
       case "automations":   return <Automations />;
       case "integrations":  return <LogbookIntegrations />;

@@ -51,8 +51,6 @@ broker = AsyncpgBroker(dsn=_dsn()).with_result_backend(result_backend)
 
 scheduler = TaskiqScheduler(
     broker=broker,
-    # Reads the schedule=[...] declared on each @broker.task. taskiq-pg's own
-    # AsyncpgScheduleSource ignores those: it only serves rows in its table.
     sources=[LabelScheduleSource(broker)],
 )
 
@@ -156,3 +154,4 @@ def db_session():
 # task module in future: this list.
 from task_templates import tasks as _task_templates_tasks  # noqa: F401,E402
 from automations import tasks as _automations_tasks  # noqa: F401,E402
+from admin_system import heartbeat as _heartbeat  # noqa: F401,E402
