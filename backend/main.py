@@ -143,10 +143,14 @@ if STATIC_DIR.exists():
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
-        # Serve logo SVG directly if requested
-        requested = STATIC_DIR / full_path
-        if requested.exists() and requested.is_file():
-            return FileResponse(str(requested))
+        # Serve logo SVG directly if requested. The path comes from the client:
+        # "../config.yaml" or "/etc/passwd" must never leave the static folder.
+        try:
+            requested = (STATIC_DIR / full_path).resolve()
+            if requested.is_relative_to(STATIC_DIR.resolve()) and requested.is_file():
+                return FileResponse(str(requested))
+        except (OSError, ValueError):   # name too long, null byte
+            pass
         return FileResponse(str(STATIC_DIR / "index.html"))
 else:
     @app.get("/")
