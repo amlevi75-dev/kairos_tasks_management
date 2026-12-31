@@ -1,19 +1,21 @@
-import { useState, useEffect, createContext, useContext, Fragment } from "react";
+import { useState, useEffect, createContext, useContext, Fragment, lazy, Suspense } from "react";
 import LoginPage    from "./views/LoginPage";
 import Dashboard    from "./views/Dashboard";
-import ProjectView  from "./views/ProjectView";
-import MyTasks      from "./views/MyTasks";
-import AdminUsers   from "./views/AdminUsers";
-import Automations  from "./views/Automations";
-import LogbookIntegrations from "./views/LogbookIntegrations";
-import ProjectUsers   from "./views/ProjectUsers";
-import ProjectAnalytics from "./views/ProjectAnalytics";
-import CrossDashboard from "./views/CrossDashboard";
-import Portfolio    from "./views/Portfolio";
-import System       from "./views/System";
-import CampaignSettings from "./views/CampaignSettings";
 import Layout       from "./components/Layout";
 import { tr, getLang, setLang as setLangLocal, hasExplicitChoice } from "./i18n";
+
+// Screens other than the first one are downloaded when they are opened.
+const ProjectView = lazy(() => import("./views/ProjectView"));
+const MyTasks = lazy(() => import("./views/MyTasks"));
+const AdminUsers = lazy(() => import("./views/AdminUsers"));
+const Automations = lazy(() => import("./views/Automations"));
+const LogbookIntegrations = lazy(() => import("./views/LogbookIntegrations"));
+const ProjectUsers = lazy(() => import("./views/ProjectUsers"));
+const ProjectAnalytics = lazy(() => import("./views/ProjectAnalytics"));
+const CrossDashboard = lazy(() => import("./views/CrossDashboard"));
+const Portfolio = lazy(() => import("./views/Portfolio"));
+const System = lazy(() => import("./views/System"));
+const CampaignSettings = lazy(() => import("./views/CampaignSettings"));
 
 // ── Routing ──────────────────────────────────────────────────────────────────
 // The current screen lives in the URL hash (#/project/12, #/mytasks …) so a
@@ -267,7 +269,7 @@ export default function App() {
         <AuthContext.Provider value={{ user, setUser }}>
           <Fragment key={lang}>
             <Layout navigate={setPage} currentPage={page.name} currentParams={page.params}>
-              {renderPage()}
+              <Suspense fallback={null}>{renderPage()}</Suspense>
             </Layout>
           </Fragment>
         </AuthContext.Provider>

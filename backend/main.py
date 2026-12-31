@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from contextlib import asynccontextmanager
@@ -43,6 +44,25 @@ class UTF8JSONResponse(JSONResponse):
             indent=None,
             separators=(",", ":"),
         ).encode("utf-8")
+
+
+class CompressResponses(GZipMiddleware):
+    """Gzip everything except file downloads, which can be hundreds of MB and
+    are mostly compressed formats already."""
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].endswith("/download"):
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
+class HashedAssets(StaticFiles):
+    """Vite puts a content hash in every asset name, so a file never changes
+    under the same URL and browsers can keep it."""
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 
 @asynccontextmanager
@@ -97,6 +117,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.add_middleware(CompressResponses, minimum_size=1024, compresslevel=5)
+
 app.include_router(auth.router,              prefix="/api/auth",     tags=["auth"])
 app.include_router(sso.router,               prefix="/api/auth",     tags=["sso"])
 app.include_router(views.router,             prefix="/api/projects", tags=["views"])
@@ -139,7 +161,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 if STATIC_DIR.exists():
     assets_dir = STATIC_DIR / "assets"
     if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+        app.mount("/assets", HashedAssets(directory=assets_dir), name="assets")
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):

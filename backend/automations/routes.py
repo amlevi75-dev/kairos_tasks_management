@@ -149,7 +149,14 @@ def list_rules(db=Depends(get_db), user=Depends(get_current_user)):
             ).fetchall()
             if owned else []
         )
-    return [_rule_out(db, r) for r in rows]
+    actions = {}   # one query for every rule's actions, not one per rule
+    if rows:
+        for a in db.execute(
+            "SELECT * FROM automation_actions WHERE rule_id = ANY(%s) ORDER BY position",
+            ([r["id"] for r in rows],),
+        ).fetchall():
+            actions.setdefault(a["rule_id"], []).append(a)
+    return [_rule_out(db, r, actions.get(r["id"], [])) for r in rows]
 
 
 @router.post("")
@@ -255,10 +262,11 @@ def _save_actions(db, rule_id, actions: list):
         )
 
 
-def _rule_out(db, rule) -> dict:
-    actions = db.execute(
-        "SELECT * FROM automation_actions WHERE rule_id = %s ORDER BY position", (rule["id"],)
-    ).fetchall()
+def _rule_out(db, rule, actions=None) -> dict:
+    if actions is None:
+        actions = db.execute(
+            "SELECT * FROM automation_actions WHERE rule_id = %s ORDER BY position", (rule["id"],)
+        ).fetchall()
     out = dict(rule)
     out["actions"] = [
         {"order": a["position"], "action_type": a["action_type"], "config": a["config"]}
