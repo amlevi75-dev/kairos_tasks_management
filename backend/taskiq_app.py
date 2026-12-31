@@ -23,6 +23,7 @@ Windows — see INSTALL docs). Nothing in main.py starts them for you.
 import asyncio
 import logging
 from contextlib import contextmanager
+from urllib.parse import quote
 
 from taskiq import TaskiqScheduler
 from taskiq.schedule_sources import LabelScheduleSource
@@ -39,9 +40,10 @@ logging.getLogger("taskiq").setLevel(logging.WARNING)
 def _dsn() -> str:
     # Reuses the exact same Postgres connection settings database.py's pool
     # already uses — one source of truth for DB credentials, not a second
-    # copy in config.yaml.
+    # copy in config.yaml. Quoted, so a password may contain characters such
+    # as @ or /.
     return (
-        f"postgresql://{settings.DB_USER}:{settings.DB_PASSWORD}"
+        f"postgresql://{quote(str(settings.DB_USER), safe='')}:{quote(str(settings.DB_PASSWORD), safe='')}"
         f"@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
     )
 

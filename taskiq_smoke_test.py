@@ -12,7 +12,7 @@ from config import settings  # noqa: E402
 
 # Quoted, so a password may contain characters such as @ or /.
 dsn = (
-    f"postgresql://{quote(settings.DB_USER, safe='')}:{quote(settings.DB_PASSWORD, safe='')}"
+    f"postgresql://{quote(str(settings.DB_USER), safe='')}:{quote(str(settings.DB_PASSWORD), safe='')}"
     f"@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
 )
 
