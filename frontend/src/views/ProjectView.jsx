@@ -8,6 +8,7 @@ import FieldBuilder from "../components/FieldBuilder";
 import ProjectActionsModal from "./ProjectActionsModal";
 import InlineEdit from "../components/InlineEdit";
 import CommentPopover from "../components/CommentPopover";
+import { TasksFromText, useAI } from "../components/ai";
 import AttachmentPopover from "../components/AttachmentPopover";
 import CollaboratorPopover from "../components/CollaboratorPopover";
 import DependencyPopover from "../components/DependencyPopover";
@@ -75,6 +76,8 @@ export default function ProjectView({
   const [showSettings, setShowSettings] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  const ai = useAI(); // null while the AI server is off or away
+  const [showFromText, setShowFromText] = useState(false);
   // A refused move (e.g. dragging a blocked task to Done) is explained here.
   const [notice, setNotice] = useState("");
   const [categories, setCategories] = useState([]);
@@ -501,6 +504,7 @@ export default function ProjectView({
               projectId
             }
           })} title={tr("Analytics")}><Icon name="chart" size={14} /> {tr("Analytics")}</button>
+            {!readOnly && ai && <button className="btn btn-ghost btn-sm" onClick={() => setShowFromText(true)}><Icon name="clipboard" size={14} /> {tr("Tasks from text")}</button>}
             {!readOnly && <button className="btn btn-primary btn-sm" onClick={startNewTask}><Icon name="plus" size={14} /> {tr("Task")}</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setShowTrash(true)} title={tr("Trash")} aria-label={tr("Trash")}><Icon name="trash" size={14} /></button>
           </div>
@@ -605,6 +609,7 @@ export default function ProjectView({
       </div>
 
       {/* ── Modals ── */}
+      {showFromText && <TasksFromText projectId={projectId} members={members} isLight={isLight} maxChars={ai?.max_chars ?? 5000} onCreate={onQuickCreate} onClose={() => setShowFromText(false)} />}
       {campaignModal === "stages" && campaign && <StagesModal projectId={projectId} stages={campaign.stages} members={members} onClose={() => setCampaignModal(null)} onSaved={() => {
       setCampaignModal(null);
       load();

@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react
 import { createPortal } from "react-dom";
 import { apiFetch, fmtDateTime, isRTL, renderCommentMarkdown } from "../App";
 import Icon from "./Icon";
+import { CatchUp } from "./ai";
 /**
  * Comment thread in a popover, opened from a list-view row.
  *
@@ -336,6 +337,7 @@ export default function CommentPopover({
         fontSize: 12,
         color: "var(--text-muted)"
       }}>{tr("Loading\u2026")}</div>}
+        {!loading && <CatchUp taskId={taskId} comments={comments.length} />}
         {!loading && comments.length === 0 && <div style={{
         fontSize: 12,
         color: "var(--text-muted)",

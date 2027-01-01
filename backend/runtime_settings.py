@@ -1,7 +1,7 @@
 """
 Connection settings an administrator can change inside Kairos.
 
-The AD and mail settings start from config.yaml. What an administrator saves on
+The AD, mail and AI settings start from config.yaml. What an administrator saves on
 the System page is kept in the database (app_settings) and wins over the file.
 
 install() turns the matching names on the shared `settings` object (AD_SERVER,
@@ -17,6 +17,16 @@ config.yaml can rule out online email services:
 They then disappear from the System page, and one that was saved earlier is no
 longer used; Kairos goes back to the mail server in config.yaml. The line is
 read when a process starts, so restart Kairos and both Taskiq services.
+
+AI help (an Ollama server on your network) is off until it is set up, here or
+on the System page:
+
+    ai:
+      enabled: true
+      url: "http://ollama-server:11434"
+      model: "qwen3:14b"
+      context: 8192          # tokens; more allows longer texts and needs more video memory
+      timeout_seconds: 90
 
 Passwords are stored encrypted with a key derived from app.secret_key. Changing
 secret_key makes them unreadable; they then have to be entered again.
@@ -41,6 +51,7 @@ GROUPS = {
              "user": "AD_BIND_USER", "password": "AD_BIND_PASS"},
     "mail": {"host": "SMTP_HOST", "port": "SMTP_PORT", "from_address": "SMTP_FROM",
              "user": "SMTP_USER", "password": "SMTP_PASS", "service": "SMTP_SERVICE"},
+    "ai":   {"enabled": "AI_ENABLED", "url": "AI_URL", "model": "AI_MODEL", "context": "AI_CONTEXT", "timeout": "AI_TIMEOUT"},
 }
 
 _settings = None
@@ -60,13 +71,17 @@ def encrypt(text: str) -> str:
     return _fernet().encrypt(text.encode()).decode()
 
 
-def _read_online_allowed() -> bool:
+def _read_file() -> dict:
     import config
     path = getattr(config, "CONFIG_PATH", None)
     if not path:
-        return True
+        return {}
     with open(path, encoding="utf-8") as f:
-        value = ((yaml.safe_load(f) or {}).get("email") or {}).get("allow_online_service", True)
+        return yaml.safe_load(f) or {}
+
+
+def _read_online_allowed(file: dict) -> bool:
+    value = (file.get("email") or {}).get("allow_online_service", True)
     # A value in quotes, or a typo, must not switch online services on.
     return value is True or str(value).strip().lower() in ("true", "yes", "on", "1")
 
@@ -141,7 +156,14 @@ def _live(name: str) -> property:
 def install(settings, pool) -> None:
     global _settings, _pool, _online_allowed
     _settings, _pool = settings, pool
-    _online_allowed = _read_online_allowed()
+    file = _read_file()
+    _online_allowed = _read_online_allowed(file)
+    ai = file.get("ai") or {}
+    settings.AI_ENABLED = ai.get("enabled") is True
+    settings.AI_URL = str(ai.get("url") or "").rstrip("/")
+    settings.AI_MODEL = str(ai.get("model") or "")
+    settings.AI_CONTEXT = int(ai.get("context") or 8192)
+    settings.AI_TIMEOUT = int(ai.get("timeout_seconds") or 90)
     names = [n for fields in GROUPS.values() for n in fields.values()]
     settings.__class__ = type("LiveSettings", (settings.__class__,), {n: _live(n) for n in names})
 

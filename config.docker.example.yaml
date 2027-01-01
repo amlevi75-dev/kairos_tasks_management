@@ -74,6 +74,18 @@ app:
     - "http://localhost:8000"
     - "http://your-server:8000"
 
+# AI help from an Ollama server on your network: "Catch me up" on a task's
+# comments, and "Tasks from text". Can also be set on the System page, which
+# then wins over this block. Ollama must listen on the network
+# (OLLAMA_HOST=0.0.0.0); by default it only answers its own machine.
+ai:
+  enabled: false
+  # DOCKER: Ollama on this same machine is "http://host.docker.internal:11434"
+  url:     "http://ollama-server:11434"
+  model:   "qwen3:14b"      # a name from "ollama list" on that server
+  context: 8192             # tokens; more allows longer texts, needs more video memory
+  timeout_seconds: 90
+
 nodered:
   enabled:         false
   url:             "http://YOUR_NODE_RED_IP:1880/api/tasks"

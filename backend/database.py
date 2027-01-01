@@ -637,6 +637,20 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_login_events_at ON login_events(at);
 
+        -- How much the AI help is used and how many proposed tasks are kept.
+        -- Numbers only: no task text and no answers.
+        CREATE TABLE IF NOT EXISTS ai_usage (
+            id       BIGSERIAL PRIMARY KEY,
+            user_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            feature  TEXT NOT NULL,
+            ok       BOOLEAN NOT NULL,
+            ms       INTEGER NOT NULL,
+            proposed INTEGER NOT NULL DEFAULT 0,
+            created  INTEGER NOT NULL DEFAULT 0,
+            at       TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_usage_at ON ai_usage(at);
+
         -- Every sign-in, by password or SSO, creates a session. Counting here
         -- covers both without touching either sign-in path.
         CREATE OR REPLACE FUNCTION kairos_log_login() RETURNS trigger AS $$

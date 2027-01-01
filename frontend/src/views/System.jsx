@@ -30,6 +30,7 @@ export default function System() {
   const [conn, setConn] = useState(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
+  const [ai, setAi] = useState(null);
   const asked = useRef(false);
 
   // If the server can't answer these, the usual reason is the database.
@@ -44,7 +45,7 @@ export default function System() {
   };
   const checkReach = group => {
     setReach(r => ({ ...r, [group]: { state: "checking" } }));
-    return apiFetch(`${API}/connections/${group}/reach`).catch(e => ({ state: "down", detail: e.message })).then(x => setReach(r => ({ ...r, [group]: x })));
+    return apiFetch(group === "ai" ? `${API}/ai/reach` : `${API}/connections/${group}/reach`).catch(e => ({ state: "down", detail: e.message })).then(x => setReach(r => ({ ...r, [group]: x })));
   };
   useEffect(() => {
     loadStatus().then(s => {
@@ -52,12 +53,14 @@ export default function System() {
       if (s && s.worker.state !== "ok" && !asked.current) { asked.current = true; checkWorker(); }
     });
     apiFetch(`${API}/connections`).then(setConn).catch(e => setError(e.message));
+    apiFetch(`${API}/ai`).then(setAi).catch(e => setError(e.message));
     checkReach("ad");
     checkReach("mail");
+    checkReach("ai");
     const t = setInterval(() => { if (!document.hidden) loadStatus(); }, 30000);
     return () => clearInterval(t);
   }, []);
-  const refresh = () => { loadStatus(); checkReach("ad"); checkReach("mail"); checkWorker(); };
+  const refresh = () => { loadStatus(); checkReach("ad"); checkReach("mail"); checkReach("ai"); checkWorker(); };
   const saved = (group, s) => { setConn(c => ({ ...c, [group]: s })); checkReach(group); };
 
   const serviceNote = (s, name) => {
@@ -75,6 +78,7 @@ export default function System() {
     [tr("Database"), db?.state, db?.host ? <><bdi dir="ltr">{db.host}:{db.port}</bdi>{db.state === "ok" && <> · {tr("answers in {n} ms", { n: db.ms })}</>}</> : ""],
     [tr("Active Directory"), reach.ad?.state, reachNote(reach.ad, conn?.ad.server)],
     [tr("Email"), reach.mail?.state, reachNote(reach.mail, conn?.mail.host && `${conn.mail.host}:${conn.mail.port}`)],
+    [tr("AI (Ollama)"), reach.ai?.state, reachNote(reach.ai, ai?.url)],
   ];
 
   return <div className="dash sys">
@@ -90,6 +94,7 @@ export default function System() {
     {conn && <div className="sys-forms">
       <ConnectionForm group="ad" title={tr("Active Directory")} value={conn.ad} onSaved={s => saved("ad", s)} />
       <ConnectionForm group="mail" title={tr("Email")} value={conn.mail} onSaved={s => saved("mail", s)} />
+      {ai && <AIForm value={ai} onSaved={s => { setAi(s); checkReach("ai"); }} />}
     </div>}
   </div>;
 }
@@ -255,6 +260,74 @@ function ConnectionForm({ group, title, value, onSaved }) {
     <div className="sys-actions">
       <button className="btn btn-primary" disabled={!!busy}>{busy === "save" ? tr("Checking…") : tr("Save")}</button>
       <button type="button" className="btn btn-ghost" onClick={onTest} disabled={!!busy}>{busy === "test" ? tr("Checking…") : tr("Test")}</button>
+      {offerForce && <button type="button" className="link-btn" onClick={() => save(true)}>{tr("Save anyway")}</button>}
+      {value.saved_here && <button type="button" className="link-btn" onClick={reset} disabled={!!busy}>{tr("Back to config.yaml")}</button>}
+    </div>
+  </form>;
+}
+
+// ── AI settings ──────────────────────────────────────────────────────────────
+const AI_STEP = { connect: "Connection", model: "Model", answer: "Test answer" };
+const AI_RESULT = { "connect.ok": "Connected", "connect.unreachable": "The server doesn't answer at this address", "model.ok": "The model is on the server",
+  "model.missing": "This model isn't on the server", "answer.error": "No usable answer" };
+
+function AIForm({ value, onSaved }) {
+  const start = () => ({ enabled: value.enabled, url: value.url, model: value.model, context: String(value.context), timeout: String(value.timeout) });
+  const [form, setForm] = useState(start);
+  const [models, setModels] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [test, setTest] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [offerForce, setOfferForce] = useState(false);
+  useEffect(() => { setForm(start()); }, [value]);
+  const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setOfferForce(false); setMessage(null); };
+  const send = (path, method, extra) => apiFetch(`${API}/ai${path}`, { method, body: JSON.stringify({ ...form, context: Number(form.context) || 8192, timeout: Number(form.timeout) || 90, ...extra }) });
+  const run = async (what, fn) => {
+    setBusy(what);
+    setMessage(null);
+    setTest(null);
+    setOfferForce(false);
+    try { await fn(); } catch (e) { setMessage({ bad: true, text: e.message }); }
+    setBusy("");
+  };
+  const loadModels = () => run("models", async () => {
+    const names = await send("/models", "POST");
+    setModels(names);
+    if (!names.length) setMessage({ bad: true, text: tr("There are no models on this server yet.") });
+    else if (!names.includes(form.model)) setForm(f => ({ ...f, model: names[0] }));
+  });
+  const save = force => run("save", async () => {
+    const r = await send("", "PUT", { force });
+    if (!r.saved) { setTest(r.test); setOfferForce(true); setMessage({ bad: true, text: tr("Not saved, because the check failed.") }); return; }
+    onSaved(r.settings);
+    setMessage({ text: tr("Saved. In use everywhere within 15 seconds.") });
+  });
+  const reset = () => {
+    if (!confirm(tr("Forget these settings and use the ones in config.yaml again?"))) return;
+    run("reset", async () => { onSaved(await apiFetch(`${API}/ai`, { method: "DELETE" })); setMessage({ text: tr("Using config.yaml again") }); });
+  };
+  const u = value.usage;
+  const number = (k, label, note) => <div className="form-group"><label className="form-label" htmlFor={`sys-ai-${k}`}>{tr(label)}</label>
+    <input id={`sys-ai-${k}`} className="input" dir="ltr" inputMode="numeric" style={{ maxWidth: 110 }} value={form[k]} onChange={e => set(k, e.target.value.replace(/\D/g, ""))} /><p className="field-note">{tr(note)}</p></div>;
+  return <form className="side-card sys-form" autoComplete="off" aria-label={tr("AI (Ollama)")} onSubmit={e => { e.preventDefault(); save(false); }}>
+    <h2>{tr("AI (Ollama)")}</h2>
+    <p className="camp-quiet">{value.saved_here ? tr("Changed here by {name} on {date}", { name: value.updated_by, date: fmtDate(value.updated_at) }) : tr("From config.yaml. Saving here takes its place.")}</p>
+    <label className="check"><input type="checkbox" checked={form.enabled} onChange={e => set("enabled", e.target.checked)} /> {tr("Offer AI help: task summaries, and tasks from pasted text")}</label>
+    <div className="form-group"><label className="form-label" htmlFor="sys-ai-url">{tr("Server")}</label>
+      <input id="sys-ai-url" className="input" dir="ltr" spellCheck={false} placeholder="http://ollama-server:11434" value={form.url} onChange={e => { set("url", e.target.value); setModels(null); }} /></div>
+    <div className="form-group"><label className="form-label" htmlFor="sys-ai-model">{tr("Model")}</label>
+      <div className="ai-model">{models?.length ? <select id="sys-ai-model" className="select" dir="ltr" value={form.model} onChange={e => set("model", e.target.value)}>{models.map(m => <option key={m}>{m}</option>)}</select>
+        : <input id="sys-ai-model" className="input" dir="ltr" spellCheck={false} placeholder="qwen3:14b" value={form.model} onChange={e => set("model", e.target.value)} />}
+        <button type="button" className="btn btn-ghost" onClick={loadModels} disabled={!!busy || !form.url.trim()}>{busy === "models" ? tr("Checking…") : tr("Show models")}</button></div></div>
+    {number("context", "Context size (tokens)", "More allows longer texts, and needs more video memory. If other systems use the same model, use their size too, so Ollama doesn't reload it each time.")}
+    {number("timeout", "Longest wait (seconds)", "The first answer after a quiet period is slower, because Ollama loads the model.")}
+    {u && u.summaries + u.texts + u.failed > 0 && <p className="camp-quiet">{tr("Last 30 days: {summaries} summaries, {texts} texts, {created} of {proposed} proposed tasks created, {failed} failed. A typical answer took {seconds} seconds.", { ...u, seconds: u.seconds ?? 0 })}</p>}
+    {test && <ul className="sys-steps">{test.steps.map(s => <li key={s.step}><span className={s.ok ? "is-good" : "is-late"}>{s.ok ? "✓" : "✕"}</span>
+      <div><strong>{tr(AI_STEP[s.step])}</strong>: {s.seconds != null ? tr("{n} seconds. Is this good Hebrew?", { n: s.seconds }) : tr(AI_RESULT[`${s.step}.${s.code}`] || s.code)}{s.detail && <div className={s.step === "answer" ? undefined : "side-path"} dir="auto">{tr(s.detail)}</div>}</div></li>)}</ul>}
+    {message && <p className={message.bad ? "xd-error" : "is-good"} role="status">{message.text}</p>}
+    <div className="sys-actions">
+      <button className="btn btn-primary" disabled={!!busy}>{busy === "save" ? tr("Checking…") : tr("Save")}</button>
+      <button type="button" className="btn btn-ghost" onClick={() => run("test", async () => setTest(await send("/test", "POST")))} disabled={!!busy}>{busy === "test" ? tr("Checking…") : tr("Test")}</button>
       {offerForce && <button type="button" className="link-btn" onClick={() => save(true)}>{tr("Save anyway")}</button>}
       {value.saved_here && <button type="button" className="link-btn" onClick={reset} disabled={!!busy}>{tr("Back to config.yaml")}</button>}
     </div>

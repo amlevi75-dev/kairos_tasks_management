@@ -250,7 +250,7 @@ Group = Literal["ad", "mail"]
 
 @router.get("/connections")
 def connections(user=Depends(require_admin), db: DbConn = Depends(get_db)):
-    return {g: _public(db, g) for g in runtime_settings.GROUPS}
+    return {g: _public(db, g) for g in ("ad", "mail")}
 
 
 @router.get("/connections/{group}/reach")

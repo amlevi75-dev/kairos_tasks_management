@@ -27,6 +27,9 @@ Hebrew/English bilingual interface.
   sign-on, with a local username/password fallback
 - **Node-RED integration** *(optional, evaluation)* — task creation/update
   events can be POSTed to a Node-RED flow
+- **AI help** *(optional)* — through your own Ollama server: summarise a task's
+  comments, and propose tasks from a pasted email or meeting notes. Off until
+  set up under System or in the `ai:` block
 
 ## Tech stack
 
@@ -64,6 +67,7 @@ available setting, including:
 
 - `db:` — PostgreSQL connection details
 - `ad:` / `sso:` — Active Directory bind account and ADFS OIDC settings
+- `ai:` — optional Ollama server for AI help
 - `email:` — SMTP relay for task-assignment/mention/update notifications
 - `nodered:` — optional outbound event notifications
 - `api_key:` — optional API key for external integrations

@@ -31,6 +31,7 @@ from integrations.inbound import router as inbound_webhooks_router
 from dashboards.routes import router as dashboards_router
 from campaigns.routes import router as campaigns_router, portfolio_router, admin_router as campaign_admin_router
 from admin_system.routes import router as system_router
+from ai.routes import router as ai_router, admin_router as ai_admin_router
 from config import settings
 import taskiq_app
 
@@ -140,6 +141,8 @@ app.include_router(campaigns_router,         prefix="/api",          tags=["camp
 app.include_router(portfolio_router,         prefix="/api",          tags=["portfolio"])
 app.include_router(campaign_admin_router,    prefix="/api",          tags=["campaign-settings"])
 app.include_router(system_router,            prefix="/api",          tags=["system"])
+app.include_router(ai_router,                prefix="/api",          tags=["ai"])
+app.include_router(ai_admin_router,          prefix="/api",          tags=["ai"])
 
 
 # ── Public endpoints (no auth) ─────────────────────────────────────────────────
